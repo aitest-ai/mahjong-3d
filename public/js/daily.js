@@ -13,7 +13,7 @@ function save(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {
 
 export function dailyGameOpts(date = todayStr()) {
   const seed = dateSeed('game:' + date);
-  return { variant: DAILY_VARIANTS[seed % DAILY_VARIANTS.length], seed, hands: 4, difficulty: 'normal', fun: { coach: false, skills: false, wheel: false, speed: false }, daily: date };
+  return { variant: DAILY_VARIANTS[seed % DAILY_VARIANTS.length], seed, hands: 4, difficulty: 'normal', botTrait: 'balanced', fun: { coach: false, skills: false, wheel: false, speed: false }, daily: date };
 }
 
 export function recordDailyGame(date, points, place, variant) {

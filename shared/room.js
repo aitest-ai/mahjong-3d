@@ -3,12 +3,12 @@ import { Game } from './game.js';
 import { decide, hint } from './ai.js';
 
 export const BOT_PROFILES = [
-  { name: '阿嬤', avatar: '👵', style: 'normal', lines: { win: ['阿嬤年輕時是麻將社社長喔', '呵呵，胡了胡了'], lose: ['唉唷，老花眼看錯了', '阿嬤不跟你們計較'], call: ['這張阿嬤要了！', '等這張很久了'], riichi: ['嘿嘿，要小心囉'] } },
-  { name: '雀神小明', avatar: '😎', style: 'hard', lines: { win: ['就這？', '雀神不是叫假的'], lose: ['運氣而已啦', '下一把讓你看看'], call: ['謝啦！', '碰碰碰'], riichi: ['我要開始認真了'] } },
-  { name: '機器貓', avatar: '🤖', style: 'normal', lines: { win: ['計算完畢，胡牌機率 100%', '嗶嗶，勝利'], lose: ['錯誤：對手太強', '重新計算中……'], call: ['偵測到有用的牌', '嗶！'], riichi: ['進入聽牌模式'] } },
-  { name: '新手小美', avatar: '🐣', style: 'easy', lines: { win: ['咦？我胡了嗎？！', '哇真的胡了！'], lose: ['嗚嗚怎麼又是我', '我還在學啦'], call: ['這樣可以碰嗎？', '我碰！應該對吧'], riichi: ['我好像快胡了'] } },
-  { name: '麻將王阿德', avatar: '🧔', style: 'hard', lines: { win: ['老江湖了啦', '牌桌如人生'], lose: ['這把讓你', '少年仔不錯喔'], call: ['來來來', '這張剛好'], riichi: ['聽了，各位保重'] } },
-  { name: '貓咪喵喵', avatar: '🐱', style: 'easy', lines: { win: ['喵！', '喵喵喵～（得意）'], lose: ['喵嗚……', '（舔爪子）'], call: ['喵！（伸爪）'], riichi: ['（尾巴豎起來）'] } },
+  { name: '阿嬤', avatar: '👵', style: 'normal', trait: 'defense', lines: { win: ['阿嬤年輕時是麻將社社長喔', '呵呵，胡了胡了'], lose: ['唉唷，老花眼看錯了', '阿嬤不跟你們計較'], call: ['這張阿嬤要了！', '等這張很久了'], riichi: ['嘿嘿，要小心囉'] } },
+  { name: '雀神小明', avatar: '😎', style: 'hard', trait: 'speed', lines: { win: ['就這？', '雀神不是叫假的'], lose: ['運氣而已啦', '下一把讓你看看'], call: ['謝啦！', '碰碰碰'], riichi: ['我要開始認真了'] } },
+  { name: '機器貓', avatar: '🤖', style: 'normal', trait: 'balanced', lines: { win: ['計算完畢，胡牌機率 100%', '嗶嗶，勝利'], lose: ['錯誤：對手太強', '重新計算中……'], call: ['偵測到有用的牌', '嗶！'], riichi: ['進入聽牌模式'] } },
+  { name: '新手小美', avatar: '🐣', style: 'easy', trait: 'chaos', lines: { win: ['咦？我胡了嗎？！', '哇真的胡了！'], lose: ['嗚嗚怎麼又是我', '我還在學啦'], call: ['這樣可以碰嗎？', '我碰！應該對吧'], riichi: ['我好像快胡了'] } },
+  { name: '麻將王阿德', avatar: '🧔', style: 'hard', trait: 'value', lines: { win: ['老江湖了啦', '牌桌如人生'], lose: ['這把讓你', '少年仔不錯喔'], call: ['來來來', '這張剛好'], riichi: ['聽了，各位保重'] } },
+  { name: '貓咪喵喵', avatar: '🐱', style: 'easy', trait: 'speed', lines: { win: ['喵！', '喵喵喵～（得意）'], lose: ['喵嗚……', '（舔爪子）'], call: ['喵！（伸爪）'], riichi: ['（尾巴豎起來）'] } },
 ];
 
 const rand = a => a[Math.floor(Math.random() * a.length)];
@@ -31,7 +31,7 @@ export class Room {
   lobbyInfo() {
     return {
       code: this.code, opts: this.opts, host: this.host, started: !!this.game,
-      seats: this.seats.map(s => s && { name: s.name, avatar: s.avatar, bot: s.type === 'bot', connected: s.connected !== false, difficulty: s.difficulty }),
+      seats: this.seats.map(s => s && { name: s.name, avatar: s.avatar, bot: s.type === 'bot', connected: s.connected !== false, difficulty: s.difficulty, trait: s.trait }),
       spectators: [...this.spectators.values()].filter(v => v.connected).map(v => ({ name: v.name, avatar: v.avatar })),
     };
   }
@@ -85,7 +85,7 @@ export class Room {
     const pool = BOT_PROFILES.filter(p => !this.usedProfiles.has(p.name));
     const p = rand(pool.length ? pool : BOT_PROFILES);
     this.usedProfiles.add(p.name);
-    this.seats[i] = { type: 'bot', name: p.name, avatar: p.avatar, profile: p, difficulty: difficulty || this.opts.difficulty || p.style };
+    this.seats[i] = { type: 'bot', name: p.name, avatar: p.avatar, profile: p, trait: this.opts.botTrait && this.opts.botTrait !== 'mix' ? this.opts.botTrait : p.trait || 'balanced', difficulty: difficulty || this.opts.difficulty || p.style };
     this.broadcastLobby();
     return i;
   }
@@ -100,7 +100,7 @@ export class Room {
 
   seatOf(id) { return this.seats.findIndex(s => s?.type === 'human' && s.id === id); }
   humans() { return this.seats.map((s, i) => (s?.type === 'human' ? i : -1)).filter(i => i >= 0); }
-  names() { return this.seats.map(s => s && { name: s.name, avatar: s.avatar, bot: s.type === 'bot', connected: s.connected !== false }); }
+  names() { return this.seats.map(s => s && { name: s.name, avatar: s.avatar, bot: s.type === 'bot', connected: s.connected !== false, trait: s.trait }); }
 
   start() {
     while (this.seats.some(s => !s)) this.addBot();
@@ -152,7 +152,7 @@ export class Room {
       if (g.phase === 'claim') delay *= 0.6;
       if (humanPending.length && g.phase === 'claim') delay = Math.min(delay, 500);
       this.timer = setTimeout(() => {
-        const a = decide(g, i, this.seats[i].difficulty || 'normal');
+        const a = decide(g, i, this.seats[i].difficulty || 'normal', this.seats[i].trait || 'balanced');
         if (a) g.act(i, a);
         this.step();
       }, delay);

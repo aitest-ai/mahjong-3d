@@ -4,6 +4,7 @@ import { sfx, say, audio } from './audio.js';
 import { VARIANTS, FUN_MODES, WHEEL_EVENTS, SKILLS } from '../shared/variants.js';
 import { tileName, idx, sortTiles } from '../shared/tiles.js';
 import { Room } from '../shared/room.js';
+import { TRAITS } from '../shared/ai.js';
 import { hostRoom, joinRoom } from './p2p.js';
 import { recordHand, recordGame, statsHTML, resetStats, exportStats, importStats } from './stats.js';
 import { openDaily, dailyGameOpts, recordDailyGame, dailyShareAfterGame } from './daily.js';
@@ -118,7 +119,7 @@ function gatherOpts() {
   return {
     variant: S.variant, hands: +$('#optHands').value, difficulty: $('#optDiff').value,
     minFan: +$('#optMinFan').value, gbMinFan: +$('#optGbMin').value, fun: { ...S.fun },
-    spectatorHands: $('#optSpectHands').checked, spectatorDelay: +$('#optSpectDelay').value,
+    botTrait: $('#optTrait').value, spectatorHands: $('#optSpectHands').checked, spectatorDelay: +$('#optSpectDelay').value,
   };
 }
 
@@ -238,7 +239,7 @@ function renderWaiting() {
   $('#waitRule').textContent = `規則：${v.name}｜長度 ${R.opts.hands} 莊｜趣味：${funs}`;
   const isHost = R.host === S.token;
   $('#seatList').innerHTML = R.seats.map((s, i) => s
-    ? `<div class="seat"><span class="av">${s.avatar}</span><div><b>${esc(s.name)}</b><small>${s.bot ? '電腦・' + ({ easy: '新手', normal: '普通', hard: '高手' }[s.difficulty] || '') : i === S.mySeat ? '你' : '玩家'}</small></div>${isHost && s.bot ? `<button data-rm="${i}">移除</button>` : ''}</div>`
+    ? `<div class="seat"><span class="av">${s.avatar}</span><div><b>${esc(s.name)}</b><small>${s.bot ? '電腦・' + ({ easy: '新手', normal: '普通', hard: '高手' }[s.difficulty] || '') + (TRAITS[s.trait] ? `・${TRAITS[s.trait].icon}${TRAITS[s.trait].name}` : '') : i === S.mySeat ? '你' : '玩家'}</small></div>${isHost && s.bot ? `<button data-rm="${i}">移除</button>` : ''}</div>`
     : `<div class="seat"><span class="av">🪑</span><div><b>空位</b><small>等人加入，或開始時補電腦</small></div></div>`).join('');
   $('#seatList').onclick = e => { const i = e.target.dataset.rm; if (i != null) send({ t: 'removeSeat', seat: +i }); };
   $('#spectList').textContent = R.spectators?.length ? `👀 觀眾：${R.spectators.map(x => x.avatar + x.name).join('、')}` : '';
@@ -349,7 +350,7 @@ function renderPlates(v) {
     const sk = typeof P.skills === 'number' ? P.skills : P.skills.length;
     if (v.fun?.skills) chips.push(`<span class="chip">🃏${sk}</span>`);
     if (P.flowers.length) chips.push(`<span class="chip">🌸${P.flowers.length}</span>`);
-    if (n.bot) chips.push(`<span class="chip">AI</span>`);
+    if (n.bot) chips.push(`<span class="chip" title="${esc(TRAITS[n.trait]?.desc || '')}">${TRAITS[n.trait] ? TRAITS[n.trait].icon + TRAITS[n.trait].name : 'AI'}</span>`);
     if (n.connected === false) chips.push(`<span class="chip off">斷線</span>`);
     const p = el.querySelector(`[data-r="${r}"]`);
     p.dataset.seat = s;
@@ -863,6 +864,7 @@ function showHowTo() {
     <li>開「教練提示」：右上角會告訴你向聽數、聽什麼牌、還剩幾張，按💡看建議。</li>
     <li>開「技能卡」：右下角的紫色卡片在你的回合可以用。</li>
     <li><b>點別人的頭像</b>可以丟番茄、送玫瑰。左下 💬 可以聊天。</li>
+    <li>每個電腦角色有自己的打法（頭像下方的標籤）：${Object.values(TRAITS).map(t => `${t.icon}<b>${t.name}</b>：${t.desc}`).join('；')}。大廳可以把對手全部設成同一種。</li>
     <li>連線：按「開連線房間」拿到 4 碼房號，朋友輸入房號或打開連結就能加入，空位自動補電腦。斷線會先由電腦代打，重新整理頁面就會回到座位。</li>
   </ul><p><label><input type="checkbox" id="optOne" ${store.get('mj.oneClick', false) ? 'checked' : ''}> 點一下就出牌（不用點兩次）</label></p>
   <p><label><input type="checkbox" id="optAnn" ${store.get('mj.announce', false) ? 'checked' : ''}> 語音念出每張打出的牌</label></p>

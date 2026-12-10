@@ -98,9 +98,39 @@ function validUke(g, s, rest, vis) {
   return uke;
 }
 
-// 國標／港式：牌偏向某一門時往混一色、清一色做
-function flushSuit(g, s) {
-  if (g.hr.key !== 'guobiao') return null;
+// 打法風格：難度決定「會不會」，個性決定「想怎麼打」
+export const TRAITS = {
+  balanced: { name: '穩健', icon: '⚖️', desc: '照牌效率打' },
+  value: { name: '愛做大牌', icon: '🏆', desc: '往清一色、混一色、字牌刻子做，不輕易拆' },
+  speed: { name: '速攻', icon: '⚡', desc: '能吃能碰就上，搶先聽牌，不太防守' },
+  defense: { name: '防守', icon: '🛡️', desc: '有人看起來要胡了就打安全牌' },
+  chaos: { name: '亂打', icon: '🎲', desc: '常常打錯，新手難度以外會收斂一點' },
+};
+
+function profileFor(difficulty, trait) {
+  if (difficulty === 'easy' || (trait === 'chaos' && difficulty === 'normal')) return { easy: true };
+  return {
+    defend: trait === 'defense' || (difficulty === 'hard' && trait !== 'speed'),
+    defendFrom: trait === 'defense' ? 1 : 2,
+    defendWeight: trait === 'defense' ? 1.8 : 1,
+    value: trait === 'value',
+    speed: trait === 'speed',
+  };
+}
+
+// 牌偏向某一門時往混一色、清一色做（國標一律；「愛做大牌」各規則都會）
+function flushSuit(g, s, loose = false) {
+  if (g.hr.key !== 'guobiao' && !loose) return null;
+  if (loose) {
+    const P = g.seats[s];
+    const n = { m: 0, p: 0, s: 0 };
+    for (const t of P.hand.concat(P.melds.flatMap(m => m.tiles))) if (n[t.c[0]] != null) n[t.c[0]]++;
+    const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+    const size = g.hr.handSize;
+    const others = n.m + n.p + n.s - n[best];
+    const meldsOk = P.melds.every(m => m.tiles[0].c[0] === best || m.tiles[0].c[0] === 'z');
+    return n[best] >= Math.round(size * 0.45) && others <= Math.round(size * 0.35) && meldsOk ? best : null;
+  }
   const P = g.seats[s];
   const n = { m: 0, p: 0, s: 0 };
   for (const t of P.hand.concat(P.melds.flatMap(m => m.tiles))) if (n[t.c[0]] != null) n[t.c[0]]++;
@@ -110,7 +140,8 @@ function flushSuit(g, s) {
   return n[best] >= 8 && others <= 4 && P.melds.every(m => m.tiles[0].c[0] === best || m.tiles[0].c[0] === 'z') ? best : null;
 }
 
-export function chooseDiscard(g, s, candidates, difficulty = 'normal') {
+export function chooseDiscard(g, s, candidates, difficulty = 'normal', trait = 'balanced') {
+  const pf = profileFor(difficulty, trait);
   const P = g.seats[s];
   const vis = visibleCounts(g, s);
   const byCode = new Map();
@@ -118,13 +149,13 @@ export function chooseDiscard(g, s, candidates, difficulty = 'normal') {
     const t = P.hand.find(x => x.id === a.id);
     if (!byCode.has(t.c)) byCode.set(t.c, a);
   }
-  if (difficulty === 'easy' && Math.random() < 0.35) {
+  if (pf.easy && Math.random() < 0.35) {
     const list = [...byCode.values()];
     return list[Math.floor(Math.random() * list.length)];
   }
-  const threats = difficulty === 'hard' ? threatsFor(g, s) : [];
-  const value = difficulty !== 'easy' && needsValue(g, s);
-  const flush = difficulty !== 'easy' ? flushSuit(g, s) : null;
+  const threats = pf.defend ? threatsFor(g, s) : [];
+  const value = !pf.easy && needsValue(g, s);
+  const flush = !pf.easy ? flushSuit(g, s, pf.value) : null;
   let best = null;
   for (const [c, a] of byCode) {
     const rest = P.hand.filter(x => x.id !== a.id);
@@ -135,14 +166,15 @@ export function chooseDiscard(g, s, candidates, difficulty = 'normal') {
       else { e.sh = 1; e.uke *= 0.3; } // 聽了也胡不了，當作還差一步
     }
     let score = -e.sh * 1000 + e.uke * 10 + -tileValue(g, s, c);
-    if (flush && e.sh >= 1) score += c[0] !== flush && c[0] !== 'z' ? 40 : 0;
-    if (threats.length && e.sh >= 1) score -= dangerOf(g, s, c, threats) * (e.sh >= 2 ? 400 : 60);
+    if (flush && e.sh >= 1) score += c[0] !== flush && c[0] !== 'z' ? (pf.value ? 700 : 40) : 0;
+    if (pf.value && e.sh >= 1 && c[0] === 'z' && P.hand.filter(t => t.c === c).length >= 2) score -= 300; // 字牌對子留著做刻
+    if (threats.length && e.sh >= pf.defendFrom - 1 && e.sh >= 1) score -= dangerOf(g, s, c, threats) * (e.sh >= pf.defendFrom ? 400 : 60) * pf.defendWeight;
     if (!best || score > best.score) best = { score, a };
   }
   return best.a;
 }
 
-function callImproves(g, s, removeIds, extraMelds = 1) {
+function callImproves(g, s, removeIds, extraMelds = 1, allowEqual = false) {
   const P = g.seats[s];
   const vis = visibleCounts(g, s);
   const before = shanten(P.hand, g.hr, P.melds.length);
@@ -154,10 +186,11 @@ function callImproves(g, s, removeIds, extraMelds = 1) {
     if (sh < bestAfter) bestAfter = sh;
   }
   if (!rest.length) bestAfter = -1;
-  return bestAfter < before;
+  return allowEqual ? bestAfter <= before && before >= 1 : bestAfter < before;
 }
 
-export function decide(g, s, difficulty = 'normal') {
+export function decide(g, s, difficulty = 'normal', trait = 'balanced') {
+  const pf = profileFor(difficulty, trait);
   const acts = g.actions(s);
   if (!acts.length) return null;
   const P = g.seats[s];
@@ -187,16 +220,20 @@ export function decide(g, s, difficulty = 'normal') {
     }
     return best.a;
   }
-  if (has('ron')) return difficulty === 'easy' && Math.random() < 0.1 ? has('pass') : has('ron');
+  if (has('ron')) return pf.easy && Math.random() < 0.1 ? has('pass') : has('ron');
   if (has('tsumo')) return has('tsumo');
   if (has('pass')) {
     // 宣告階段
     const tile = g.claim.tile;
     const threats = threatsFor(g, s);
-    const defensive = difficulty === 'hard' && threats.length && shanten(P.hand, g.hr, P.melds.length) >= 2;
+    const defensive = pf.defend && threats.length && shanten(P.hand, g.hr, P.melds.length) >= pf.defendFrom;
+    const flush = pf.value ? flushSuit(g, s, true) : null;
+    // 愛做大牌：只碰字牌、同門牌，或手上對子多（往碰碰胡）
+    const pairs = Object.values(P.hand.reduce((m, t) => { m[t.c] = (m[t.c] || 0) + 1; return m; }, {})).filter(n => n >= 2).length;
+    const valueOk = !pf.value || tile.c[0] === 'z' || (flush && tile.c[0] === flush) || pairs >= 4;
     const yakuhai = ['z5', 'z6', 'z7', g.seatWind(s), g.roundWind()].includes(tile.c);
     const riichiStrict = R.key === 'riichi' && P.melds.length === 0 && !yakuhai;
-    if (difficulty === 'easy') {
+    if (pf.easy) {
       const pick = acts.filter(a => a.type !== 'pass');
       return Math.random() < 0.5 ? pick[Math.floor(Math.random() * pick.length)] : has('pass');
     }
@@ -204,13 +241,14 @@ export function decide(g, s, difficulty = 'normal') {
       const ids = P.hand.filter(t => t.c === tile.c).map(t => t.id);
       if (R.key === 'sichuan' || callImproves(g, s, ids, 1) || shanten(P.hand, g.hr, P.melds.length) <= 1) return has('kan');
     }
-    if (has('pon') && !riichiStrict && !defensive) {
+    if (has('pon') && !riichiStrict && !defensive && valueOk) {
       const ids = P.hand.filter(t => t.c === tile.c).slice(0, 2).map(t => t.id);
-      if (callImproves(g, s, ids)) return has('pon');
+      if (callImproves(g, s, ids, 1, pf.speed)) return has('pon');
     }
     const chis = acts.filter(a => a.type === 'chi');
-    if (chis.length && !riichiStrict && !defensive && R.key !== 'riichi') {
-      for (const c of chis) if (callImproves(g, s, c.ids)) return c;
+    const chiOk = !pf.value || (flush && tile.c[0] === flush);
+    if (chis.length && !riichiStrict && !defensive && R.key !== 'riichi' && chiOk) {
+      for (const c of chis) if (callImproves(g, s, c.ids, 1, pf.speed)) return c;
     }
     return has('pass');
   }
@@ -220,22 +258,22 @@ export function decide(g, s, difficulty = 'normal') {
     const rest = P.hand.filter(t => t.c !== an.code);
     if (shanten(rest, g.hr, P.melds.length + 1) <= shanten(P.hand.slice(0, -1), g.hr, P.melds.length)) return an;
   }
-  if (has('kakan') && difficulty !== 'easy') return has('kakan');
+  if (has('kakan') && !pf.easy) return has('kakan');
   const skills = acts.filter(a => a.type === 'skill');
   if (skills.length && Math.random() < 0.3) {
     const sk = skills[Math.floor(Math.random() * skills.length)];
     if (sk.skill === 'swap') {
-      const d = chooseDiscard(g, s, acts.filter(a => a.type === 'discard'), difficulty);
+      const d = chooseDiscard(g, s, acts.filter(a => a.type === 'discard'), difficulty, trait);
       return { type: 'skill', skill: 'swap', id: d.id };
     }
     return sk;
   }
   const riichis = acts.filter(a => a.type === 'riichi');
-  if (riichis.length && difficulty !== 'easy') {
-    return { ...chooseDiscard(g, s, riichis, difficulty), type: 'riichi' };
+  if (riichis.length && !pf.easy) {
+    return { ...chooseDiscard(g, s, riichis, difficulty, trait), type: 'riichi' };
   }
   const discards = acts.filter(a => a.type === 'discard');
-  return chooseDiscard(g, s, discards, difficulty);
+  return chooseDiscard(g, s, discards, difficulty, trait);
 }
 
 // 給玩家的提示：建議打哪張
