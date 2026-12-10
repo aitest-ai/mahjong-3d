@@ -14,9 +14,15 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i 
 const T = codes => codes.map((c, i) => ({ id: i, c }));
 const imgs = (codes, cls = '') => codes.map(c => tileImg(c, false, cls)).join('');
 
-function loadP() { try { return JSON.parse(localStorage.getItem(KEY)) || { done: [] }; } catch { return { done: [] }; } }
+const OLD_ORDER = ['tiles', 'sets', 'win', 'waits', 'discard', 'calls', 'tai', 'rules'];
+function loadP() {
+  let p;
+  try { p = JSON.parse(localStorage.getItem(KEY)) || { done: [] }; } catch { p = { done: [] }; }
+  p.done = [...new Set((p.done || []).map(x => (typeof x === 'number' ? OLD_ORDER[x] : x)).filter(Boolean))];
+  return p;
+}
 function saveP(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* 無痕模式 */ } }
-export function tutorialDone() { return loadP().done.length >= LESSONS.length; }
+export function tutorialDone() { const d = loadP().done; return LESSONS.filter(l => !l.adv).every(l => d.includes(l.id)); }
 export function tutorialStarted() { return loadP().done.length > 0; }
 
 // 隨機湊一副 4 組＋1 對的胡牌
@@ -50,8 +56,45 @@ function taiwanQuestion() {
   return { sc, tiles, win, tsumo, dealerMe };
 }
 
+// 立直／國標計分題：自己是北家閒家、東風場、沒寶牌、沒立直
+function scoringQuestion(variant) {
+  const g = new Game({ variant, hands: 1, fun: {}, seed: rnd(1e9) + 1 });
+  g.startHand();
+  g.dealer = 1; g.renchan = 0; g.doraInd = []; g.noCallsYet = false; g.turnCount = [6, 6, 6, 6];
+  g.seats.forEach(P => { P.discards = []; P.flowers = []; P.melds = []; P.riichi = false; });
+  g.wall = g.wall.concat(new Array(40).fill({ id: -99, c: 'm1' }));
+  const open = variant === 'riichi' && Math.random() < 0.5;
+  let codes = winningHand(4), melds = [];
+  if (open) {
+    // 把一組順子變成吃來的
+    for (let i = 0; i + 2 < 12; i++) {
+      const [a, b, c] = [codes[i], codes[i + 1], codes[i + 2]];
+      if (a[0] !== 'z' && a[0] === b[0] && b[0] === c[0] && +b[1] === +a[1] + 1 && +c[1] === +a[1] + 2) {
+        melds = [{ type: 'chi', tiles: [a, b, c].map((x, k) => ({ id: 900 + k, c: x })), from: 3, calledId: 900 }];
+        codes = codes.filter((_, j) => j < i || j > i + 2);
+        break;
+      }
+    }
+  }
+  const tiles = sortTiles(T(codes));
+  const win = tiles[rnd(tiles.length)];
+  const tsumo = Math.random() < 0.3;
+  const P = g.seats[0];
+  P.melds = melds;
+  P.hand = tsumo ? tiles : tiles.filter(t => t !== win);
+  const sc = scoreWin(g, 0, { tsumo, tile: win, from: tsumo ? null : 2 });
+  const hand = tiles.filter(t => t !== win).map(t => t.c);
+  const meldHTML = melds.length ? `<span style="width:14px"></span><small>吃：</small>${imgs(melds[0].tiles.map(t => t.c), 'lg')}` : '';
+  return {
+    sc, open: !!melds.length,
+    text: `你是<b>閒家（北家）、東風場</b>，${melds.length ? '<b>吃過一組</b>' : '<b>門清</b>'}，${tsumo ? '<b>自摸</b>' : '<b>胡別人打的牌</b>'}${variant === 'riichi' ? '，沒立直、沒寶牌' : ''}。`,
+    html: `<div class="tut-hand">${imgs(hand, 'lg')}<span style="width:14px"></span>${tileImg(win.c, false, 'lg')}${meldHTML}</div><small class="note">手牌後面單獨那張是胡的牌</small>`,
+  };
+}
+
 const LESSONS = [
   {
+    id: 'tiles',
     title: '認識麻將牌',
     intro: `<p>麻將牌分成三種<b>數字牌</b>，每種 1 到 9、每張各 4 張：</p>
       <p><b>萬子</b> ${imgs(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9'], 'sm')}<br><b>筒子</b> ${imgs(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'], 'sm')}<br><b>條子</b> ${imgs(['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'], 'sm')}<small>（一條通常畫成一隻鳥）</small></p>
@@ -66,6 +109,7 @@ const LESSONS = [
     },
   },
   {
+    id: 'sets',
     title: '順子、刻子、對子',
     intro: `<p>胡牌要把手牌組成幾個「<b>面子</b>」和一個「<b>對子</b>」（也叫眼、將、雀頭）。</p>
       <p><b>順子</b>：同一種數字牌連續三張 ${imgs(['p3', 'p4', 'p5'], 'sm')}。字牌不能組順子。<br>
@@ -89,6 +133,7 @@ const LESSONS = [
     },
   },
   {
+    id: 'win',
     title: '怎樣才算胡牌',
     intro: `<p>最基本的胡牌：<b>4 組面子＋1 個對子</b>，共 14 張（台式、福州是 5 組＋1 對、17 張）。</p>
       <p>例：${imgs(['m1', 'm2', 'm3'], 'sm')} ${imgs(['p4', 'p5', 'p6'], 'sm')} ${imgs(['s7', 's8', 's9'], 'sm')} ${imgs(['z5', 'z5', 'z5'], 'sm')} ${imgs(['p2', 'p2'], 'sm')}</p>
@@ -110,6 +155,7 @@ const LESSONS = [
     },
   },
   {
+    id: 'waits',
     title: '聽牌：等哪幾張',
     intro: `<p>只差一張就胡，叫做<b>聽牌</b>。聽的牌可能不只一張：</p>
       <p>${imgs(['m2', 'm3'], 'sm')} 聽 ${imgs(['m1'], 'sm')} 或 ${imgs(['m4'], 'sm')}（兩面）　${imgs(['p4', 'p6'], 'sm')} 聽 ${imgs(['p5'], 'sm')}（嵌張）　${imgs(['s8', 's9'], 'sm')} 聽 ${imgs(['s7'], 'sm')}（邊張）</p>`,
@@ -129,6 +175,7 @@ const LESSONS = [
     },
   },
   {
+    id: 'discard',
     title: '打哪一張',
     intro: `<p>摸牌後手上多一張，要打出一張。基本原則：</p>
       <ul><li>先打<b>用不到的孤張</b>，特別是孤立的字牌和 1、9。</li><li>留下<b>能連起來的牌</b>（例如 ${imgs(['p3', 'p4'], 'sm')}），等的牌越多越好。</li><li>這叫「牌效率」。開「教練提示」時，右上角會告訴你還差幾步聽牌。</li></ul>`,
@@ -147,6 +194,7 @@ const LESSONS = [
     },
   },
   {
+    id: 'calls',
     title: '吃、碰、槓',
     intro: `<p>別人打出的牌，有時可以拿來用：</p>
       <ul><li><b>吃</b>：只能吃<b>上家</b>（坐你左邊、在你前一個出牌的人）的牌，湊成順子。四川、推倒胡、日麻部分場合不能吃。</li>
@@ -175,6 +223,17 @@ const LESSONS = [
     },
   },
   {
+    id: 'rules',
+    title: '各地規則差在哪',
+    intro: `<table class="deltas"><tr><th>規則</th><th>手牌</th><th>特色</th></tr>${Object.values(VARIANTS).map(v => `<tr><td>${v.name}</td><td>${v.handSize} 張</td><td><small>${v.blurb}</small></td></tr>`).join('')}</table>
+      <p>建議從<b>新手推倒胡</b>開始：能胡就胡，四張紅中是萬能牌。</p>`,
+    count: 1,
+    make() {
+      return { kind: 'pick', prompt: '哪一種規則有「血戰到底」（有人胡了其他人繼續打）？', options: shuffle(Object.values(VARIANTS).slice(0, 5)).map(v => ({ html: v.name, ok: v.key === 'sichuan' })), explain: '四川麻將：定缺一門、不能吃，胡了的人離場，其他人繼續打。' };
+    },
+  },
+  {
+    id: 'tai', adv: true,
     title: '算台數（臺灣十六張）',
     intro: `<p>胡牌後要算「<b>台</b>」，台數越多贏越多。本遊戲：<b>底 100 ＋ 每台 50</b>；放槍的人付，自摸三家都付。</p>
       <table class="deltas"><tr><th>常見台</th><th>台數</th><th>說明</th></tr>
@@ -204,12 +263,55 @@ const LESSONS = [
     },
   },
   {
-    title: '各地規則差在哪',
-    intro: `<table class="deltas"><tr><th>規則</th><th>手牌</th><th>特色</th></tr>${Object.values(VARIANTS).map(v => `<tr><td>${v.name}</td><td>${v.handSize} 張</td><td><small>${v.blurb}</small></td></tr>`).join('')}</table>
-      <p>建議從<b>新手推倒胡</b>開始：能胡就胡，四張紅中是萬能牌。</p>`,
-    count: 1,
+    id: 'yaku', adv: true,
+    title: '日麻：要有役才能胡',
+    intro: `<p>日本立直麻將最重要的規則：<b>手牌湊好了也要有「役」才能胡</b>。寶牌不算役。</p>
+      <table class="deltas"><tr><th>常見役</th><th>翻</th><th>說明</th></tr>
+      <tr><td>立直</td><td>1</td><td>門清聽牌時宣告（本題都沒立直）</td></tr>
+      <tr><td>門前清自摸和</td><td>1</td><td>沒吃碰、自己摸到</td></tr>
+      <tr><td>斷么九</td><td>1</td><td>全部 2～8，沒有 1、9 和字牌（吃碰後也算）</td></tr>
+      <tr><td>役牌</td><td>1</td><td>中發白、自風、場風的刻子</td></tr>
+      <tr><td>平和</td><td>1</td><td>門清、全順子、雀頭不是役牌、兩面聽</td></tr>
+      <tr><td>一盃口／三色同順／一氣通貫</td><td>1／2／2</td><td>後兩個吃碰後少 1 翻</td></tr>
+      <tr><td>對對和／混一色／清一色</td><td>2／3／6</td><td>一色牌吃碰後少 1 翻</td></tr></table>
+      <p><b>常見陷阱</b>：吃了一組以後，就不能立直、也沒有門清自摸，這時手上沒有斷么九、役牌之類的役，就算湊好了也不能胡。</p>`,
+    count: 3,
     make() {
-      return { kind: 'pick', prompt: '哪一種規則有「血戰到底」（有人胡了其他人繼續打）？', options: shuffle(Object.values(VARIANTS).slice(0, 5)).map(v => ({ html: v.name, ok: v.key === 'sichuan' })), explain: '四川麻將：定缺一門、不能吃，胡了的人離場，其他人繼續打。' };
+      const want = Math.random() < 0.5;
+      let q;
+      for (let k = 0; k < 60; k++) { q = scoringQuestion('riichi'); if (!!q.sc === want) break; }
+      const han = q.sc ? q.sc.units : 0;
+      const opt = han === 0 ? 0 : han >= 3 ? 3 : han;
+      return {
+        kind: 'pick',
+        prompt: `${q.text}能胡嗎？幾翻？${q.html}`,
+        options: [[0, '不能胡（沒有役）'], [1, '1 翻'], [2, '2 翻'], [3, '3 翻以上']].map(([n, h]) => ({ html: h, ok: n === opt })),
+        explain: q.sc ? `可以胡：${q.sc.items.map(([n, v]) => `${n} ${v} 翻`).join('、')}，共 ${han} 翻（${q.sc.label}）。` : `不能胡：牌是湊好了，但${q.open ? '吃過牌，不能立直也沒有門清自摸，' : ''}手上找不到任何役。`,
+      };
+    },
+  },
+  {
+    id: 'gb8', adv: true,
+    title: '國標：夠不夠 8 番',
+    intro: `<p>中國國標麻將（比賽規則）要<b>至少 8 番</b>才能胡，花牌不算在 8 番裡。</p>
+      <ul><li>大番：清一色 24、七對 24、清龍 16、三暗刻 16、全不靠 12、組合龍 12。</li>
+      <li>8 番：花龍、推不倒、三色三同順、三色三節高、妙手回春、海底撈月、槓上開花、搶槓和。</li>
+      <li>小番：碰碰和 6、混一色 6、五門齊 6、雙箭刻 6、全帶么 4、不求人 4、門前清 2、平和 2、斷么 2、箭刻 2……</li>
+      <li><b>不重複原則</b>：算了大番，就不再算它包含的小番（例如清一色不再算缺一門、無字）。</li></ul>
+      <p>如果完全沒有番，反而算「無番和」8 番，可以胡。</p>`,
+    count: 3,
+    make() {
+      const want = Math.random() < 0.5;
+      let q;
+      for (let k = 0; k < 80; k++) { q = scoringQuestion('guobiao'); if (q.sc && !q.sc.belowMin === want) break; }
+      const ok = q.sc && !q.sc.belowMin;
+      const items = (q.sc?.items || []).filter(([n]) => n !== '花牌');
+      return {
+        kind: 'pick',
+        prompt: `${q.text}這把夠 8 番嗎？${q.html}`,
+        options: [{ html: '夠，可以胡', ok }, { html: '不夠，不能胡', ok: !ok }],
+        explain: `${items.map(([n, v]) => `${n} ${v}`).join('、') || '沒有番'}，共 ${q.sc?.units ?? 0} 番：${ok ? '夠 8 番。' : '不到 8 番，不能胡。'}`,
+      };
     },
   },
 ];
@@ -220,11 +322,16 @@ export function openTutorial({ openModal, toast, startPractice }) {
 
   function menu() {
     const done = new Set(prog.done);
-    openModal(`<div class="tut"><h2>🎓 新手教學</h2><p>八個小單元，每單元幾題小練習，答對才往下。大約 12 分鐘。</p>
-      <div class="tut-list">${LESSONS.map((l, i) => `<button data-l="${i}" class="${done.has(i) ? 'done' : ''}">${done.has(i) ? '✅' : `${i + 1}.`} ${l.title}</button>`).join('')}</div>
-      <p><button class="primary" id="tutGo">${done.size ? (done.size >= LESSONS.length ? '從頭複習' : '繼續') : '開始'}</button> <button id="tutPractice">🀄 直接開一局練習（推倒胡＋教練提示）</button></p></div>`);
+    const btn = (l, i) => `<button data-l="${i}" class="${done.has(l.id) ? 'done' : ''}">${done.has(l.id) ? '✅' : `${i + 1}.`} ${l.title}</button>`;
+    const basics = LESSONS.map((l, i) => [l, i]).filter(([l]) => !l.adv), adv = LESSONS.map((l, i) => [l, i]).filter(([l]) => l.adv);
+    const coreDone = basics.every(([l]) => done.has(l.id));
+    const nextIdx = LESSONS.findIndex(l => !done.has(l.id));
+    openModal(`<div class="tut"><h2>🎓 新手教學</h2><p>每單元幾題小練習，答對才往下。基礎篇約 10 分鐘。</p>
+      <h3>基礎篇</h3><div class="tut-list">${basics.map(([l, i]) => btn(l, i)).join('')}</div>
+      <h3>進階篇：算分</h3><div class="tut-list">${adv.map(([l, i]) => btn(l, i)).join('')}</div>
+      <p><button class="primary" id="tutGo">${nextIdx < 0 ? '從頭複習' : done.size ? (coreDone ? '繼續進階篇' : '繼續') : '開始'}</button> <button id="tutPractice">🀄 直接開一局練習（推倒胡＋教練提示）</button></p></div>`);
     document.querySelectorAll('.tut-list button').forEach(b => { b.onclick = () => start(+b.dataset.l); });
-    document.querySelector('#tutGo').onclick = () => start(done.size >= LESSONS.length ? 0 : LESSONS.findIndex((_, i) => !done.has(i)));
+    document.querySelector('#tutGo').onclick = () => start(nextIdx < 0 ? 0 : nextIdx);
     document.querySelector('#tutPractice').onclick = startPractice;
   }
 
@@ -271,20 +378,29 @@ export function openTutorial({ openModal, toast, startPractice }) {
     document.querySelectorAll('.tut-opt').forEach((b, i) => { if (item.options[i].ok) b.classList.add('good'); });
     const l = LESSONS[L];
     const last = q + 1 >= l.count;
-    fb.innerHTML = `<p>⭕ 答對了！</p><p class="note">${item.explain}</p><button class="primary" id="tutNext">${last ? (L + 1 >= LESSONS.length ? '完成！' : '下一單元 ▶') : '下一題 ▶'}</button>`;
+    const endOfSection = L + 1 >= LESSONS.length || !!LESSONS[L + 1].adv !== !!l.adv;
+    fb.innerHTML = `<p>⭕ 答對了！</p><p class="note">${item.explain}</p><button class="primary" id="tutNext">${last ? (endOfSection ? '完成！' : '下一單元 ▶') : '下一題 ▶'}</button>`;
     document.querySelector('#tutNext').onclick = () => {
       if (!last) { q++; ask(); return; }
-      if (!prog.done.includes(L)) { prog.done.push(L); saveP(prog); }
-      if (L + 1 < LESSONS.length) { L++; q = 0; showIntro(); return; }
-      finish();
+      if (!prog.done.includes(l.id)) { prog.done.push(l.id); saveP(prog); }
+      if (!endOfSection) { L++; q = 0; showIntro(); return; }
+      if (l.adv) finishAdv(); else finish();
     };
+  }
+
+  function finishAdv() {
+    openModal(`<div class="tut"><h2>🏅 進階篇完成！</h2><p>你已經會算臺灣台數、知道日麻要有役、國標要 8 番。</p>
+      <p>想練算番，可以試試大廳的「📅 每日挑戰 → 🎯 進階何切」。</p><p><button id="tutMenu">回目錄</button></p></div>`);
+    toast('🏅 進階篇完成！');
+    document.querySelector('#tutMenu').onclick = menu;
   }
 
   function finish() {
     openModal(`<div class="tut"><h2>🎉 恭喜完成新手教學！</h2><p>你已經會認牌、組面子、看聽牌、選打牌和吃碰槓了。</p>
       <p>接下來開一局<b>新手推倒胡</b>試試：電腦是新手難度，右上角的教練會提示你還差幾步聽牌、聽什麼牌，不知道打哪張就按 💡。</p>
-      <p><button class="primary big" id="tutPractice">🀄 開始練習局</button> <button id="tutMenu">回目錄</button></p></div>`);
-    toast('🎓 新手教學完成！');
+      <p><button class="primary big" id="tutPractice">🀄 開始練習局</button> <button id="tutAdv">📐 繼續進階篇：算分</button> <button id="tutMenu">回目錄</button></p></div>`);
+    toast('🎓 新手教學基礎篇完成！');
+    document.querySelector('#tutAdv').onclick = () => start(LESSONS.findIndex(x => x.adv));
     document.querySelector('#tutPractice').onclick = startPractice;
     document.querySelector('#tutMenu').onclick = menu;
   }
