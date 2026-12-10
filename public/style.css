@@ -185,3 +185,22 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 .replay-ctl input[type=range] { flex: 1; min-width: 120px; accent-color: var(--gold); }
 .replay-ctl span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .replay-bar { top: auto; bottom: 6px; padding: 6px; } .replay-cap { font-size: 13px; } }
+
+/* 觀戰 */
+#hud.spectating .actionbar, #hud.spectating .skillbar, #hud.spectating .coach, #hud.spectating .tip, #hud.spectating .special { display: none !important; }
+.spect-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: rgba(0, 30, 50, .88); border: 1px solid #4fc3f7; border-radius: 14px; padding: 8px 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 20px); font-size: 14px; z-index: 7; }
+.spect-bar button { padding: 4px 10px; font-size: 13px; }
+.spect-bar button.on { background: #0277bd; border-color: #81d4fa; }
+#hud.replaying .spect-bar { display: none; }
+.spect-opt { margin-top: 8px; }
+/* 戰績 */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.stat-grid div { background: #2c2015; border-radius: 10px; padding: 8px; text-align: center; }
+.stat-grid b { display: block; font-size: 22px; color: var(--gold); } .stat-grid b.pos { color: #69f0ae; } .stat-grid b.neg { color: #ff8a80; }
+.stat-grid span { font-size: 12px; color: var(--muted); }
+.stats th { text-align: left; font-size: 13px; color: var(--muted); padding: 4px 6px; }
+.ach { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.ach div { background: #241b14; border-radius: 10px; padding: 8px; opacity: .4; filter: grayscale(1); }
+.ach div.on { opacity: 1; filter: none; border: 1px solid var(--gold); }
+.ach span { font-size: 24px; } .ach b { display: block; } .ach small { color: var(--muted); font-size: 11px; }
+.toast.ach-toast { border-color: var(--gold); background: rgba(60, 40, 0, .92); font-size: 16px; }

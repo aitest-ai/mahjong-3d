@@ -25,15 +25,41 @@ export class Room {
     this.botDelay = botDelay;
     this.deadline = 0;
     this.usedProfiles = new Set();
+    this.spectators = new Map(); // id → { name, avatar, follow, connected }
   }
 
   lobbyInfo() {
     return {
       code: this.code, opts: this.opts, host: this.host, started: !!this.game,
       seats: this.seats.map(s => s && { name: s.name, avatar: s.avatar, bot: s.type === 'bot', connected: s.connected !== false, difficulty: s.difficulty }),
+      spectators: [...this.spectators.values()].filter(v => v.connected).map(v => ({ name: v.name, avatar: v.avatar })),
     };
   }
-  broadcastLobby() { for (const s of this.seats) if (s?.type === 'human') this.send(s.id, { t: 'lobby', room: this.lobbyInfo() }); }
+  broadcastLobby() {
+    for (const s of this.seats) if (s?.type === 'human') this.send(s.id, { t: 'lobby', room: this.lobbyInfo() });
+    for (const [id, v] of this.spectators) if (v.connected) this.send(id, { t: 'lobby', room: this.lobbyInfo() });
+  }
+
+  // ---------- 觀戰 ----------
+  addSpectator(id, name, avatar) {
+    if (this.spectators.size >= 20 && !this.spectators.has(id)) return false;
+    this.spectators.set(id, { name: name || '觀眾', avatar: avatar || '👀', follow: 0, connected: true });
+    this.broadcastLobby();
+    if (this.game) this.sendSpectatorState(id, []);
+    return true;
+  }
+  isSpectator(id) { return this.spectators.has(id); }
+  spectatorView(v) {
+    // 預設看不到手牌（避免場外報牌）；房主開了「觀戰可看手牌」或全電腦對打才全攤
+    const all = !!this.opts.spectatorHands || !this.humans().length;
+    const view = this.game.view(all ? v.follow : -1, this.names(), all);
+    return { ...view, seat: v.follow, spectator: true, spectatorHands: all, spectatorCount: this.spectators.size };
+  }
+  sendSpectatorState(id, events) {
+    const v = this.spectators.get(id);
+    if (!v?.connected || !this.game) return;
+    this.send(id, { t: 'state', view: this.spectatorView(v), events, timeLeft: this.deadline ? this.deadline - Date.now() : 0 });
+  }
 
   addHuman(id, name, avatar) {
     const i = this.seats.findIndex(s => !s);
@@ -145,6 +171,7 @@ export class Room {
     if (g.over) {
       const final = g.players.map((p, i) => ({ seat: i, points: p.points, name: this.seats[i].name, avatar: this.seats[i].avatar })).sort((a, b) => b.points - a.points);
       for (const i of this.humans()) this.send(this.seats[i].id, { t: 'gameOver', final });
+      for (const [id, v] of this.spectators) if (v.connected) this.send(id, { t: 'gameOver', final, spectator: true });
       this.game = null;
       this.broadcastLobby();
       return;
@@ -171,7 +198,7 @@ export class Room {
     const total = Math.max(1, Math.ceil(frames.length / 10));
     for (let k = 0; k < total; k++) this.send(id, { t: 'replay', part: k, total, frames: frames.slice(k * 10, k * 10 + 10) });
     // 正在看回放就多給兩分鐘再開下一局
-    if (g && g.phase === 'end' && !g.allReady(this.humans().filter(i => !this.isAuto(i)))) {
+    if (g && !this.isSpectator(id) && g.phase === 'end' && !g.allReady(this.humans().filter(i => !this.isAuto(i)))) {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.nextHand(), 120000);
       this.deadline = Date.now() + 120000;
@@ -186,6 +213,7 @@ export class Room {
       if (s.connected === false) continue;
       this.send(s.id, { t: 'state', view: this.game.view(i, names), events, timeLeft: this.deadline ? this.deadline - Date.now() : 0 });
     }
+    for (const id of this.spectators.keys()) this.sendSpectatorState(id, events);
   }
 
   reactToEvents(events) {
@@ -205,7 +233,10 @@ export class Room {
     setTimeout(() => this.broadcast({ t: 'chat', seat: i, name: s.name, avatar: s.avatar, text }), 700 + Math.random() * 800);
   }
 
-  broadcast(msg) { for (const i of this.humans()) if (this.seats[i].connected !== false) this.send(this.seats[i].id, msg); }
+  broadcast(msg) {
+    for (const i of this.humans()) if (this.seats[i].connected !== false) this.send(this.seats[i].id, msg);
+    for (const [id, v] of this.spectators) if (v.connected) this.send(id, msg);
+  }
 
   handle(id, m) {
     const i = this.seatOf(id);
@@ -213,6 +244,13 @@ export class Room {
     if (m.t === 'removeSeat' && id === this.host && !this.game) return this.removeSeat(m.seat);
     if (m.t === 'setOpts' && id === this.host && !this.game) { this.opts = { ...this.opts, ...m.opts }; return this.broadcastLobby(); }
     if (m.t === 'start' && id === this.host && !this.game) return this.start();
+    if (this.isSpectator(id)) {
+      const v = this.spectators.get(id);
+      if (m.t === 'follow') { v.follow = ((+m.seat % 4) + 4) % 4; this.sendSpectatorState(id, []); }
+      else if (m.t === 'chat') this.broadcast({ t: 'chat', seat: null, name: '👀' + v.name, avatar: v.avatar, text: String(m.text).slice(0, 80) });
+      else if (m.t === 'replay') this.sendReplay(id);
+      return;
+    }
     if (i < 0) return;
     if (m.t === 'act' && this.game) {
       if (this.game.act(i, m.action)) this.step();
@@ -233,6 +271,7 @@ export class Room {
   }
 
   disconnect(id) {
+    if (this.spectators.has(id)) { this.spectators.delete(id); this.broadcastLobby(); return; }
     const i = this.seatOf(id);
     if (i < 0) return;
     if (!this.game) { this.seats[i] = null; if (this.host === id) this.host = this.seats.find(s => s?.type === 'human')?.id || null; this.broadcastLobby(); return; }
@@ -243,6 +282,7 @@ export class Room {
 
   reconnect(oldId, newId) {
     const i = this.seatOf(oldId);
+    if (i < 0 && this.spectators.has(oldId)) { const v = this.spectators.get(oldId); this.spectators.delete(oldId); this.spectators.set(newId, { ...v, connected: true }); if (this.game) this.sendSpectatorState(newId, []); else this.broadcastLobby(); return -2; }
     if (i < 0) return -1;
     this.seats[i].id = newId;
     this.seats[i].connected = true;

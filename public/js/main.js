@@ -5,6 +5,7 @@ import { VARIANTS, FUN_MODES, WHEEL_EVENTS, SKILLS } from '../shared/variants.js
 import { tileName, idx, sortTiles } from '../shared/tiles.js';
 import { Room } from '../shared/room.js';
 import { hostRoom, joinRoom } from './p2p.js';
+import { recordHand, recordGame, statsHTML, resetStats } from './stats.js';
 
 // 有 Node 伺服器就用 WebSocket；靜態網站（GitHub Pages）改用點對點
 let HAS_SERVER = false;
@@ -42,6 +43,9 @@ const S = {
   multiSel: new Set(),
   deadline: 0,
   resultShownFor: 0,
+  recorded: new Set(),
+  spectator: false,
+  watchBots: false,
 };
 store.set('mj.token', S.token);
 
@@ -74,13 +78,20 @@ function initLobby() {
   $('#funGrid').innerHTML = Object.entries(FUN_MODES).map(([k, f]) => `
     <label class="fun"><input type="checkbox" data-f="${k}" ${S.fun[k] ? 'checked' : ''}><div><b>${esc(f.name)}</b><span>${esc(f.desc)}</span></div></label>`).join('');
   $('#funGrid').onchange = e => { const k = e.target.dataset.f; if (k) { S.fun[k] = e.target.checked; store.set('mj.fun', S.fun); } };
-  $('#btnSolo').onclick = startSolo;
+  $('#btnSolo').onclick = () => startSolo(false);
   $('#btnCreate').onclick = () => (HAS_SERVER ? netSend({ t: 'create', name: myName(), avatar: S.profile.avatar, opts: gatherOpts() }) : p2pCreate());
   $('#btnJoin').onclick = () => {
     const c = $('#codeInput').value.trim().toUpperCase();
     if (c.length !== 4) return toast('請輸入 4 碼房號');
     if (HAS_SERVER) netSend({ t: 'join', code: c, name: myName(), avatar: S.profile.avatar }); else p2pJoin(c);
   };
+  $('#btnSpectate').onclick = () => {
+    const c = $('#codeInput').value.trim().toUpperCase();
+    if (c.length !== 4) return toast('請輸入要觀戰的 4 碼房號');
+    if (HAS_SERVER) netSend({ t: 'join', code: c, name: myName(), avatar: S.profile.avatar, spectate: true }); else p2pJoin(c, false, true);
+  };
+  $('#btnWatchBots').onclick = () => startSolo(true);
+  $('#btnStats').onclick = showStats;
   $('#btnRulesAll').onclick = () => showRules(S.variant);
   $('#btnHowTo').onclick = showHowTo;
   const q = new URLSearchParams(location.search).get('room');
@@ -105,6 +116,7 @@ function gatherOpts() {
   return {
     variant: S.variant, hands: +$('#optHands').value, difficulty: $('#optDiff').value,
     minFan: +$('#optMinFan').value, gbMinFan: +$('#optGbMin').value, fun: { ...S.fun },
+    spectatorHands: $('#optSpectHands').checked,
   };
 }
 
@@ -117,16 +129,23 @@ function show(id) {
 }
 
 // ================= 傳輸 =================
-function startSolo() {
+function startSolo(watch = false) {
   closeNet();
   S.mode = 'local';
+  S.spectator = watch;
+  S.watchBots = watch;
   const opts = gatherOpts();
   S.room = new Room({ code: 'SOLO', opts, send: (id, m) => setTimeout(() => onMsg(m), 0), botDelay: +$('#optSpeed').value });
-  S.room.addHuman('me', myName(), S.profile.avatar);
-  for (let i = 0; i < 3; i++) S.room.addBot(opts.difficulty);
+  if (watch) {
+    for (let i = 0; i < 4; i++) S.room.addBot(['easy', 'normal', 'hard', opts.difficulty][i]);
+    S.room.addSpectator('me', myName(), S.profile.avatar);
+  } else {
+    S.room.addHuman('me', myName(), S.profile.avatar);
+    for (let i = 0; i < 3; i++) S.room.addBot(opts.difficulty);
+  }
   S.room.start();
   clearChat();
-  sysChat(`單機開始：${VARIANTS[opts.variant].name}。點牌兩下出牌，點頭像可以丟東西。`);
+  sysChat(watch ? `看電腦對打：${VARIANTS[opts.variant].name}。四家手牌全部攤開，下方可切換跟隨哪一家。` : `單機開始：${VARIANTS[opts.variant].name}。點牌兩下出牌，點頭像可以丟東西。`);
 }
 
 function closeNet() {
@@ -145,14 +164,14 @@ async function p2pCreate() {
   } catch (e) { S.mode = null; toast(e.message); }
 }
 
-async function p2pJoin(code, quiet) {
+async function p2pJoin(code, quiet, spectate = false) {
   closeNet();
   if (S.room) { S.room.destroy(); S.room = null; }
   if (!quiet) toast('連線中…');
   try {
     S.mode = 'p2p';
     S.p2p = await joinRoom({
-      code, token: S.token, name: myName(), avatar: S.profile.avatar, onMsg,
+      code, token: S.token, name: myName(), avatar: S.profile.avatar, spectate, onMsg,
       onError: e => { toast(e.message || String(e.type)); if (!S.view) { S.mode = null; store.set('mj.p2pRoom', null); } },
       onClose: () => { if (S.mode === 'p2p') { toast('和房主的連線斷了', 4000); } },
     });
@@ -184,7 +203,7 @@ function act(a) { S.selected = null; S.riichiMode = false; S.skillMode = null; S
 function onMsg(m) {
   switch (m.t) {
     case 'rooms': renderRoomList(m.list); break;
-    case 'joined': S.mode = S.mode || 'net'; S.mySeat = m.seat; S.lobby = m.room; renderWaiting(); if (!m.room.started) show('#waiting'); break;
+    case 'joined': S.mode = S.mode || 'net'; S.mySeat = m.seat; S.spectator = !!m.spectator; S.watchBots = false; if (m.spectator) toast(m.room.started ? '👀 以觀戰身分加入' : '👀 觀戰中，等房主開始'); S.lobby = m.room; renderWaiting(); if (!m.room.started) show('#waiting'); break;
     case 'lobby': S.lobby = m.room; if (!m.room.started && (S.mode === 'net' || S.mode === 'p2p') && $('#game').classList.contains('hidden')) { renderWaiting(); show('#waiting'); } else renderWaiting(); break;
     case 'state': onState(m); break;
     case 'chat': addChat(m); break;
@@ -202,8 +221,8 @@ function onMsg(m) {
 }
 
 function renderRoomList(list) {
-  $('#roomList').innerHTML = list.length ? '公開房間：' + list.map(r => `<button data-c="${r.code}">${r.code}・${esc(VARIANTS[r.variant]?.name || '')}・${r.players}/4・${esc(r.host || '')}</button>`).join('') : '';
-  $('#roomList').onclick = e => { const c = e.target.dataset.c; if (c) { $('#codeInput').value = c; $('#btnJoin').click(); } };
+  $('#roomList').innerHTML = list.length ? '公開房間：' + list.map(r => `<button data-c="${r.code}" data-w="${r.started ? 1 : ''}">${r.started ? '👀 ' : ''}${r.code}・${esc(VARIANTS[r.variant]?.name || '')}・${r.started ? `對局中${r.watchers ? `・${r.watchers}人觀戰` : ''}` : `${r.players}/4`}・${esc(r.host || '')}</button>`).join('') : '';
+  $('#roomList').onclick = e => { const b = e.target.closest('button'); const c = b?.dataset.c; if (c) { $('#codeInput').value = c; (b.dataset.w ? $('#btnSpectate') : $('#btnJoin')).click(); } };
 }
 
 function renderWaiting() {
@@ -218,6 +237,8 @@ function renderWaiting() {
     ? `<div class="seat"><span class="av">${s.avatar}</span><div><b>${esc(s.name)}</b><small>${s.bot ? '電腦・' + ({ easy: '新手', normal: '普通', hard: '高手' }[s.difficulty] || '') : i === S.mySeat ? '你' : '玩家'}</small></div>${isHost && s.bot ? `<button data-rm="${i}">移除</button>` : ''}</div>`
     : `<div class="seat"><span class="av">🪑</span><div><b>空位</b><small>等人加入，或開始時補電腦</small></div></div>`).join('');
   $('#seatList').onclick = e => { const i = e.target.dataset.rm; if (i != null) send({ t: 'removeSeat', seat: +i }); };
+  $('#spectList').textContent = R.spectators?.length ? `👀 觀眾：${R.spectators.map(x => x.avatar + x.name).join('、')}` : '';
+  if (S.spectator) $('#waitRule').textContent += '｜你是觀眾';
   $('#btnAddBot').classList.toggle('hidden', !isHost);
   $('#btnStart').classList.toggle('hidden', !isHost);
 }
@@ -230,6 +251,7 @@ const scene = new TableScene($('#c3d'), {
 
 function onState(m) {
   if (!S.mode) S.mode = 'net';
+  S.spectator = !!m.view.spectator;
   if ($('#game').classList.contains('hidden')) { show('#game'); }
   if (!RP.frames) $('#modal').classList.add('hidden');
   const prev = S.view;
@@ -254,10 +276,25 @@ function rerender() {
   } else if (v.phase !== 'exchange') for (const t of v.seats[v.seat].hand) disabled.add(t.id);
   scene.update(v, { disabled: myTurn || v.phase === 'exchange' ? disabled : new Set() });
   renderInfo(v); renderPlates(v); renderActions(v); renderSkills(v); renderCoach(v); renderSpecial(v);
+  renderSpect(v);
+}
+
+function renderSpect(v) {
+  $('#hud').classList.toggle('spectating', !!v.spectator);
+  const bar = $('#spectBar');
+  bar.classList.toggle('hidden', !v.spectator);
+  if (!v.spectator) return;
+  const who = [0, 1, 2, 3].map(s => `<button data-f="${s}" class="${s === v.seat ? 'on' : ''}">${v.names[s]?.avatar || ''} ${esc(v.names[s]?.name || '')}</button>`).join('');
+  bar.innerHTML = `<span>👀 ${S.watchBots ? '看電腦對打' : '觀戰中'}${v.spectatorHands ? '（手牌全開）' : '（看不到手牌）'}${v.spectatorCount > 1 ? `・${v.spectatorCount} 人在看` : ''}｜跟隨：</span>${who}<button data-f="quit">離開</button>`;
+  bar.onclick = e => {
+    const f = e.target.closest('button')?.dataset.f; if (f == null) return;
+    if (f === 'quit') { quit(); return; }
+    send({ t: 'follow', seat: +f });
+  };
 }
 
 function onTileClick(id) {
-  const v = S.view; if (!v) return;
+  const v = S.view; if (!v || v.spectator) return;
   const acts = v.actions || [];
   if (v.phase === 'exchange' && acts.some(a => a.type === 'exchange')) {
     const t = v.seats[v.seat].hand.find(x => x.id === id);
@@ -318,7 +355,7 @@ function renderPlates(v) {
     const bubble = p.querySelector('.bubble');
     p.innerHTML = `<div class="av">${n.avatar || '🙂'}${timer}</div><div><div class="nm">${esc(n.name || '')}</div><div class="pt">${v.points[s].toLocaleString()}</div><div class="chips">${chips.join('')}</div></div>`;
     if (bubble) p.appendChild(bubble);
-    p.onclick = e => { e.stopPropagation(); if (s !== v.seat) openEmoteMenu(s, p); };
+    p.onclick = e => { e.stopPropagation(); if (v.spectator) send({ t: 'follow', seat: s }); else if (s !== v.seat) openEmoteMenu(s, p); };
   }
 }
 
@@ -468,6 +505,7 @@ function handleEvents(events, v, prev) {
     switch (e.type) {
       case 'handStart':
         S.resultShownFor = 0;
+        if (e.handNo === 1 || !S.gameKey) S.gameKey = `${Date.now()}`;
         banner(`第 ${e.handNo} 局`);
         if (e.event) setTimeout(() => spinWheel(e.event), 900);
         break;
@@ -497,7 +535,15 @@ function handleEvents(events, v, prev) {
         break;
       }
       case 'exhaust': banner('流局'); break;
-      case 'handEnd': setTimeout(() => showResult(v), 1600); break;
+      case 'handEnd': {
+        setTimeout(() => showResult(v), 1600);
+        const key = `${S.gameKey}-${v.handNo}`;
+        if (!v.spectator && !S.recorded.has(key)) {
+          S.recorded.add(key);
+          achToast(recordHand({ variant: v.variant, seat: v.seat, results: e.results, deltas: e.deltas, draw: e.draw, gameKey: S.gameKey }));
+        }
+        break;
+      }
     }
   }
 }
@@ -578,13 +624,27 @@ function showResult(v) {
   if (v.over) setTimeout(() => act({ type: 'next' }), 1200);
 }
 
+function achToast(list) {
+  list.forEach((a, k) => setTimeout(() => { toast(`🏆 解鎖成就：${a.icon} <b>${esc(a.name)}</b>　${esc(a.desc)}`, 4500); const d = $('#toasts').lastElementChild; if (d) d.classList.add('ach-toast'); sfx('skill'); }, 2200 + k * 900));
+}
+
+function showStats() {
+  openModal(statsHTML());
+  const b = $('#btnResetStats');
+  if (b) b.onclick = () => { if (confirm('確定清除這台裝置上的所有戰績和成就？清除後無法復原。')) { resetStats(); showStats(); } };
+}
+
 function showGameOver(final) {
+  if (!S.spectator && S.view && !S.recorded.has('game-' + S.gameKey)) {
+    S.recorded.add('game-' + S.gameKey);
+    achToast(recordGame({ variant: S.view.variant, seat: S.view.seat, final, gameKey: S.gameKey, players: final.filter(f => f.seat !== S.view.seat).map(f => f.name) }));
+  }
   const medal = ['🥇', '🥈', '🥉', '🎗️'];
   const html = `<h2>最終排名</h2><table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
     <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnLastReplay">🎬 回放最後一局</button> <button class="big" id="btnBack">回大廳</button>`;
   openModal(html, false);
-  if (final[0].seat === S.view?.seat) { scene.confetti(400); say('恭喜你拿第一'); }
-  $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(); else { show('#waiting'); renderWaiting(); } };
+  if (!S.spectator && final[0].seat === S.view?.seat) { scene.confetti(400); say('恭喜你拿第一'); }
+  $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(S.watchBots); else { show('#waiting'); renderWaiting(); } };
   $('#btnBack').onclick = () => { closeModal(); quit(); };
   $('#btnLastReplay').onclick = () => { RP.afterGameOver = final; send({ t: 'replay' }); };
 }
@@ -792,6 +852,7 @@ function quit() {
 $('#btnView').onclick = () => scene.resetCamera();
 $('#btnSound').onclick = e => { audio.muted = !audio.muted; e.target.textContent = audio.muted ? '🔇' : '🔊'; };
 $('#btnRules').onclick = () => showRules(S.view?.variant || S.variant);
+$('#btnStatsIn').onclick = showStats;
 $('#btnQuit').onclick = () => { if (confirm('確定離開這局？')) quit(); };
 $('#chatToggle').onclick = () => $('#chat').classList.toggle('collapsed');
 $('#quickPhrases').innerHTML = QUICK.map(q => `<button>${q}</button>`).join('');

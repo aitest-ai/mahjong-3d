@@ -46,13 +46,18 @@ export async function hostRoom({ token, name, avatar, opts, onMsg, onError }) {
         if (m.t === 'hello') {
           tk = String(m.token || conn.peer).slice(0, 40);
           conns.set(tk, conn);
-          if (room.seatOf(tk) >= 0) { room.reconnect(tk, tk); send(tk, { t: 'joined', code, seat: room.seatOf(tk), room: room.lobbyInfo() }); }
+          if (room.isSpectator(tk)) { send(tk, { t: 'joined', code, seat: -1, spectator: true, room: room.lobbyInfo() }); room.reconnect(tk, tk); }
+          else if (room.seatOf(tk) >= 0) { room.reconnect(tk, tk); send(tk, { t: 'joined', code, seat: room.seatOf(tk), room: room.lobbyInfo() }); }
           else send(tk, { t: 'welcome' });
           return;
         }
         if (!tk) return;
         if (m.t === 'join') {
-          if (room.game) return send(tk, { t: 'error', msg: '這桌已經開打了' });
+          const full = room.seats.every(x => x && x.type === 'human');
+          if (m.spectate || room.game || full) {
+            if (!room.addSpectator(tk, m.name, m.avatar)) return send(tk, { t: 'error', msg: '觀眾太多了' });
+            return send(tk, { t: 'joined', code, seat: -1, spectator: true, room: room.lobbyInfo() });
+          }
           const seat = room.addHuman(tk, m.name, m.avatar);
           if (seat < 0) return send(tk, { t: 'error', msg: '房間滿了' });
           send(tk, { t: 'joined', code, seat, room: room.lobbyInfo() });
@@ -75,7 +80,7 @@ export async function hostRoom({ token, name, avatar, opts, onMsg, onError }) {
 }
 
 // 玩家：連到房主
-export async function joinRoom({ code, token, name, avatar, onMsg, onClose, onError }) {
+export async function joinRoom({ code, token, name, avatar, spectate, onMsg, onClose, onError }) {
   await loadLib();
   const peer = new window.Peer();
   await new Promise((res, rej) => { peer.on('open', res); peer.on('error', rej); });
@@ -85,7 +90,7 @@ export async function joinRoom({ code, token, name, avatar, onMsg, onClose, onEr
   peer.on('error', e => onError?.(e.type === 'peer-unavailable' ? new Error('找不到這個房間（房主可能已離開）') : e));
   conn.on('open', () => { opened = true; conn.send({ t: 'hello', token }); });
   conn.on('data', m => {
-    if (m.t === 'welcome') conn.send({ t: 'join', code, name, avatar });
+    if (m.t === 'welcome') conn.send({ t: 'join', code, name, avatar, spectate });
     onMsg(m);
   });
   conn.on('close', () => onClose?.(opened));

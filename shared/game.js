@@ -652,7 +652,7 @@ export class Game {
       for (let k = 0; k < 4; k++) total[k] += d[k];
       if (!ctx.tsumo && ctx.tile && !P.hand.includes(ctx.tile)) P.hand.push(ctx.tile);
       P.hand = sortTiles(P.hand, this.hr.wildCodes);
-      const info = { seat: s, tsumo: ctx.tsumo, from: ctx.from, tile: ctx.tile, items: sc.items, label: sc.label, deltas: d, mult, hand: P.hand.slice(), melds: P.melds, flowers: P.flowers };
+      const info = { seat: s, tsumo: ctx.tsumo, from: ctx.from, tile: ctx.tile, items: sc.items, label: sc.label, units: sc.units, deltas: d, mult, hand: P.hand.slice(), melds: P.melds, flowers: P.flowers };
       P.winInfo = info;
       results.push(info);
       if (R.bloody) P.done = true;

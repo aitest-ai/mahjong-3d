@@ -61,7 +61,10 @@ wss.on('connection', ws => {
       const prev = clients.get(token);
       clients.set(token, { ws, room: prev?.room || null });
       const room = prev?.room && rooms.get(prev.room);
-      if (room && room.seatOf(token) >= 0) {
+      if (room && room.isSpectator(token)) {
+        send(token, { t: 'joined', code: room.code, seat: -1, spectator: true, room: room.lobbyInfo() });
+        room.reconnect(token, token);
+      } else if (room && room.seatOf(token) >= 0) {
         room.reconnect(token, token);
         send(token, { t: 'joined', code: room.code, seat: room.seatOf(token), room: room.lobbyInfo() });
       } else send(token, { t: 'welcome' });
@@ -82,8 +85,14 @@ wss.on('connection', ws => {
     if (m.t === 'join') {
       const room = rooms.get(String(m.code || '').toUpperCase());
       if (!room) return send(token, { t: 'error', msg: '找不到這個房間代碼' });
-      if (room.game) return send(token, { t: 'error', msg: '這桌已經開打了' });
       leave(token);
+      const full = room.seats.every(s => s && s.type === 'human');
+      if (m.spectate || room.game || full) {
+        if (!room.addSpectator(token, m.name, m.avatar)) return send(token, { t: 'error', msg: '觀眾太多了' });
+        me.room = room.code;
+        send(token, { t: 'joined', code: room.code, seat: -1, spectator: true, room: room.lobbyInfo() });
+        return;
+      }
       const seat = room.addHuman(token, m.name, m.avatar);
       if (seat < 0) return send(token, { t: 'error', msg: '房間滿了' });
       me.room = room.code;
@@ -92,7 +101,7 @@ wss.on('connection', ws => {
     }
     if (m.t === 'leave') { leave(token); send(token, { t: 'left' }); return; }
     if (m.t === 'list') {
-      const list = [...rooms.values()].filter(r => !r.game && r.seats.some(s => !s)).slice(0, 20).map(r => ({ code: r.code, variant: r.opts.variant, players: r.seats.filter(Boolean).length, host: r.seats.find(s => s?.id === r.host)?.name }));
+      const list = [...rooms.values()].filter(r => r.seats.some(s => s?.type === 'human' && s.connected !== false)).slice(0, 20).map(r => ({ code: r.code, variant: r.opts.variant, players: r.seats.filter(Boolean).length, started: !!r.game, watchers: r.spectators.size, host: r.seats.find(s => s?.id === r.host)?.name }));
       send(token, { t: 'rooms', list });
       return;
     }

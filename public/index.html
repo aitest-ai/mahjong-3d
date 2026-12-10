@@ -63,6 +63,7 @@
           </label>
         </div>
         <div class="funs" id="funGrid"></div>
+        <label class="fun spect-opt"><input type="checkbox" id="optSpectHands"><div><b>觀戰可看手牌</b><span>開連線房間時：觀眾能看到所有人的手牌（朋友間教學用；預設關閉，避免場外報牌）。</span></div></label>
       </div>
 
       <div class="panel start">
@@ -73,7 +74,9 @@
           <div class="join">
             <input id="codeInput" maxlength="4" placeholder="房號" autocomplete="off">
             <button class="big" id="btnJoin">加入</button>
+            <button class="big" id="btnSpectate" title="不上桌，只看別人打">👀 觀戰</button>
           </div>
+          <button class="big" id="btnWatchBots" title="四家都是電腦，全部手牌攤開，適合學習">🤖 看電腦對打</button>
         </div>
         <div id="roomList" class="room-list"></div>
         <p class="note" id="netNote"></p>
@@ -81,6 +84,7 @@
       <footer class="foot">
         <button class="link" id="btnRulesAll">📖 各地規則說明</button>
         <button class="link" id="btnHowTo">❓ 怎麼操作</button>
+        <button class="link" id="btnStats">📊 我的戰績</button>
       </footer>
     </div>
   </section>
@@ -92,6 +96,7 @@
       <p class="share">把房號或這個連結傳給朋友：<input id="shareLink" readonly><button id="btnCopy">複製</button></p>
       <p id="waitRule" class="note"></p>
       <div id="seatList" class="seat-list"></div>
+      <p id="spectList" class="note"></p>
       <div class="wait-btns">
         <button id="btnAddBot">＋ 加電腦</button>
         <button id="btnStart" class="primary big">開始（空位自動補電腦）</button>
@@ -110,6 +115,7 @@
           <button id="btnView" title="重置視角">🎥</button>
           <button id="btnSound" title="音效">🔊</button>
           <button id="btnRules" title="規則">📖</button>
+          <button id="btnStatsIn" title="戰績">📊</button>
           <button id="btnQuit" title="離開">🚪</button>
         </div>
       </div>
@@ -129,6 +135,7 @@
         </div>
       </div>
       <div id="emoteMenu" class="emote-menu hidden"></div>
+      <div id="spectBar" class="spect-bar hidden"></div>
       <div id="replayBar" class="replay-bar hidden">
         <div id="replayCap" class="replay-cap"></div>
         <div class="replay-ctl">
