@@ -89,3 +89,107 @@ export function dailyPuzzles(dateStr, count = 5) {
   }
   return list;
 }
+
+// ---------- 進階何切：要算役／番 ----------
+import { Game } from './game.js';
+import { scoreWin } from './scoring.js';
+import { waits } from './hand.js';
+
+// 準備一個乾淨的局面：自己是 0 號（閒家），沒有寶牌、不是第一巡
+function puzzleGame(variant) {
+  const g = new Game({ variant, hands: 1, fun: {}, seed: 1 });
+  g.startHand();
+  g.dealer = 1;
+  g.doraInd = [];
+  g.noCallsYet = false;
+  g.turnCount = [6, 6, 6, 6];
+  g.seats.forEach(P => { P.discards = []; P.flowers = []; P.melds = []; P.riichi = false; });
+  g.wall = g.wall.concat(new Array(40).fill({ id: -99, c: 'm1' })); // 避免被當成海底
+  return g;
+}
+
+export function analyzeValue(variant, tiles, melds = []) {
+  const g = puzzleGame(variant);
+  const P = g.seats[0];
+  P.melds = melds;
+  const seen = new Array(34).fill(0);
+  tiles.concat(melds.flatMap(m => m.tiles)).forEach(t => seen[idx(t.c)]++);
+  const res = [];
+  for (const c of [...new Set(tiles.map(t => t.c))]) {
+    const rest = tiles.slice();
+    rest.splice(rest.findIndex(t => t.c === c), 1);
+    const sh = shanten(rest, g.hr, melds.length);
+    const wl = sh === 0 ? waits(rest, g.hr, melds.length) : [];
+    let total = 0, valid = 0, bestLabel = '', bestVal = -1;
+    const validWaits = [];
+    for (const w of wl) {
+      const left = Math.max(0, 4 - seen[idx(w)]);
+      total += left;
+      P.hand = rest;
+      const sc = scoreWin(g, 0, { tsumo: false, tile: { id: -5, c: w }, from: 1 });
+      if (sc && !sc.belowMin) {
+        valid += left; validWaits.push(w);
+        if (sc.total > bestVal) { bestVal = sc.total; bestLabel = sc.label; }
+      }
+    }
+    res.push({ c, sh, waits: wl, validWaits, total, valid, bestLabel });
+  }
+  res.sort((a, b) => b.valid - a.valid || a.sh - b.sh || b.total - a.total || idx(a.c) - idx(b.c));
+  return res;
+}
+
+function completeHand(rng, sets, honors = true) {
+  const pool = new Array(34).fill(4);
+  const out = [];
+  const pick = n => Math.floor(rng() * n);
+  const take = i => { pool[i]--; out.push(codeOf(i)); };
+  let guard = 0;
+  while (out.length < sets * 3 && guard++ < 200) {
+    if (rng() < 0.6) { const st = pick(3) * 9 + pick(7); if (pool[st] && pool[st + 1] && pool[st + 2]) { take(st); take(st + 1); take(st + 2); } }
+    else { const i = pick(honors ? 34 : 27); if (pool[i] >= 3) { take(i); take(i); take(i); } }
+  }
+  for (let k = 0; k < 50; k++) { const i = pick(honors ? 34 : 27); if (pool[i] >= 2) { take(i); take(i); break; } }
+  return { codes: out, pool };
+}
+
+export function advancedPuzzles(dateStr, count = 3) {
+  const rng = makeRng(dateSeed('adv:' + dateStr) || 7);
+  const list = [];
+  let guard = 0;
+  while (list.length < count && guard++ < 3000) {
+    const variant = list.length < 2 ? 'riichi' : 'guobiao';
+    let melds = [];
+    let codes;
+    if (variant === 'riichi') {
+      // 副露一組順子（不能立直），手上 11 張
+      const s0 = Math.floor(rng() * 3) * 9 + Math.floor(rng() * 7);
+      melds = [{ type: 'chi', tiles: [0, 1, 2].map(k => ({ id: 900 + k, c: codeOf(s0 + k) })), from: 3, calledId: 900 }];
+      const h = completeHand(rng, 3);
+      codes = h.codes;
+      if (codes.length !== 11) continue;
+    } else {
+      const h = completeHand(rng, 4);
+      codes = h.codes;
+      if (codes.length !== 14) continue;
+    }
+    // 換掉一張，做成「摸了一張要打」的局面
+    const j = Math.floor(rng() * codes.length);
+    codes[j] = codeOf(Math.floor(rng() * 34));
+    const cnt = {};
+    codes.concat(melds.flatMap(m => m.tiles.map(t => t.c))).forEach(c => { cnt[c] = (cnt[c] || 0) + 1; });
+    if (Object.values(cnt).some(n => n > 4)) continue;
+    const tiles = sortTiles(codes.map((c, i) => ({ id: i, c })));
+    const a = analyzeValue(variant, tiles, melds);
+    const tenpaiOpts = a.filter(x => x.sh === 0);
+    if (tenpaiOpts.length < 2) continue;
+    const best = a[0];
+    if (!best.valid) continue;
+    const rawBest = tenpaiOpts.slice().sort((x, y) => y.total - x.total)[0];
+    const trap = rawBest.c !== best.c && rawBest.valid < best.valid;
+    // 優先收「進張最多的那張其實胡不了／比較差」的題目；後段放寬
+    if (!trap && guard < 2000) continue;
+    if (a[1] && a[1].valid === best.valid) continue;
+    list.push({ variant, tiles, melds, answer: best.c, analysis: a, trap });
+  }
+  return list;
+}

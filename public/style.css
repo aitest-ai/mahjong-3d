@@ -220,3 +220,5 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 .dtable tr.best td { background: rgba(102, 187, 106, .18); } .dtable tr.mine td:first-child { outline: 2px solid var(--gold); }
 .dtable td { vertical-align: middle; }
 @media (max-width: 720px) { .dhand .timg.lg { height: 38px; } }
+.dmeld { margin: 6px 0; font-size: 14px; color: var(--muted); } .dmeld .timg.lg { height: 40px; }
+.daily .neg { color: #ff8a80; }
