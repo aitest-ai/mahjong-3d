@@ -53,6 +53,7 @@ function dangerOf(g, s, c, threats) {
   for (const t of threats) {
     const T = g.seats[t];
     if (T.discards.some(x => x.c === c)) continue; // 現物
+    if (T.que && c[0] === T.que) continue;          // 四川：對方定缺的花色，他不可能胡
     if (isHonor(c)) d += vis >= 3 ? 0.5 : vis === 2 ? 2 : 5;
     else {
       const n = +c[1];
@@ -63,7 +64,40 @@ function dangerOf(g, s, c, threats) {
 }
 
 function threatsFor(g, s) {
-  return [0, 1, 2, 3].filter(o => o !== s && !g.seats[o].done && (g.seats[o].riichi || g.seats[o].melds.length >= (g.rules.setsNeeded >= 5 ? 3 : 3)));
+  return [0, 1, 2, 3].filter(o => {
+    if (o === s || g.seats[o].done) return false;
+    const Q = g.seats[o];
+    if (Q.riichi || Q.melds.length >= 3) return true;
+    // 四川沒有立直、不能吃：缺門打完、打了一陣子或碰過兩次，就當作快聽了
+    if (g.rules.key === 'sichuan') return Q.melds.length >= 2 || (g.turnCount[o] >= 8 && !Q.discards.slice(-3).some(d => d.c[0] === Q.que));
+    return false;
+  });
+}
+
+// 「愛做大牌」：只用某一門＋字牌算向聽與進張，看往一色牌做還差多遠
+function flushEval(g, s, rest, meldCount, vis, suit) {
+  const keep = rest.filter(t => t.c[0] === suit || t.c[0] === 'z');
+  const sh = shanten(keep, g.hr, meldCount) + (rest.length - keep.length > 0 ? 0 : 0);
+  let uke = 0;
+  for (let i = 0; i < 34; i++) {
+    const c = codeOf(i);
+    if (c[0] !== suit && c[0] !== 'z') continue;
+    if (!g.rules.honors && c[0] === 'z') continue;
+    const left = 4 - vis[i];
+    if (left > 0 && shanten(keep.concat([{ id: -1, c }]), g.hr, meldCount) < sh) uke += left;
+  }
+  return { sh, uke, off: rest.length - keep.length };
+}
+
+function flushTarget(g, s) {
+  const P = g.seats[s];
+  const n = { m: 0, p: 0, s: 0 };
+  let z = 0;
+  for (const t of P.hand.concat(P.melds.flatMap(m => m.tiles))) { if (n[t.c[0]] != null) n[t.c[0]]++; else z++; }
+  const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+  if (!P.melds.every(m => m.tiles[0].c[0] === best || m.tiles[0].c[0] === 'z')) return null;
+  if (P.que === best) return null;
+  return n[best] + (g.rules.honors ? z : 0) >= Math.round(g.hr.handSize * 0.55) ? best : null;
 }
 
 // 有起和門檻的規則（國標 8 番、港式起糊、立直副露後要有役）
@@ -107,12 +141,14 @@ export const TRAITS = {
   chaos: { name: '亂打', icon: '🎲', desc: '常常打錯，新手難度以外會收斂一點' },
 };
 
-function profileFor(difficulty, trait) {
+function profileFor(difficulty, trait, bloody = false) {
   if (difficulty === 'easy' || (trait === 'chaos' && difficulty === 'normal')) return { easy: true };
+  // 血戰到底：太早棄胡反而留在場上更久、更容易放槍，所以防守型也晚一點才收手
+  const early = trait === 'defense' && !bloody;
   return {
     defend: trait === 'defense' || (difficulty === 'hard' && trait !== 'speed'),
-    defendFrom: trait === 'defense' ? 1 : 2,
-    defendWeight: trait === 'defense' ? 1.8 : 1,
+    defendFrom: early ? 1 : 2,
+    defendWeight: early ? 1.8 : 1,
     value: trait === 'value',
     speed: trait === 'speed',
   };
@@ -141,7 +177,7 @@ function flushSuit(g, s, loose = false) {
 }
 
 export function chooseDiscard(g, s, candidates, difficulty = 'normal', trait = 'balanced') {
-  const pf = profileFor(difficulty, trait);
+  const pf = profileFor(difficulty, trait, !!g.rules.bloody);
   const P = g.seats[s];
   const vis = visibleCounts(g, s);
   const byCode = new Map();
@@ -156,6 +192,14 @@ export function chooseDiscard(g, s, candidates, difficulty = 'normal', trait = '
   const threats = pf.defend ? threatsFor(g, s) : [];
   const value = !pf.easy && needsValue(g, s);
   const flush = !pf.easy ? flushSuit(g, s, pf.value) : null;
+  // 愛做大牌：若「只留一色＋字牌」的向聽數不比正常多 2 以上，就照一色牌的效率打
+  const fsuit = pf.value ? flushTarget(g, s) : null;
+  let fMode = false;
+  if (fsuit) {
+    const nowSh = shanten(P.hand, g.hr, P.melds.length);
+    const fNow = flushEval(g, s, P.hand, P.melds.length, vis, fsuit);
+    fMode = nowSh >= 1 && fNow.sh <= nowSh + 1;
+  }
   let best = null;
   for (const [c, a] of byCode) {
     const rest = P.hand.filter(x => x.id !== a.id);
@@ -166,7 +210,11 @@ export function chooseDiscard(g, s, candidates, difficulty = 'normal', trait = '
       else { e.sh = 1; e.uke *= 0.3; } // 聽了也胡不了，當作還差一步
     }
     let score = -e.sh * 1000 + e.uke * 10 + -tileValue(g, s, c);
-    if (flush && e.sh >= 1) score += c[0] !== flush && c[0] !== 'z' ? (pf.value ? 700 : 40) : 0;
+    if (fMode) {
+      const f = flushEval(g, s, rest, P.melds.length, vis, fsuit);
+      score = -f.sh * 1000 + f.uke * 10 - f.off * 120 - e.sh * 200 - tileValue(g, s, c);
+    }
+    if (flush && e.sh >= 1 && !fMode) score += c[0] !== flush && c[0] !== 'z' ? (pf.value ? 700 : 40) : 0;
     if (pf.value && e.sh >= 1 && c[0] === 'z' && P.hand.filter(t => t.c === c).length >= 2) score -= 300; // 字牌對子留著做刻
     if (threats.length && e.sh >= pf.defendFrom - 1 && e.sh >= 1) score -= dangerOf(g, s, c, threats) * (e.sh >= pf.defendFrom ? 400 : 60) * pf.defendWeight;
     if (!best || score > best.score) best = { score, a };
@@ -190,7 +238,7 @@ function callImproves(g, s, removeIds, extraMelds = 1, allowEqual = false) {
 }
 
 export function decide(g, s, difficulty = 'normal', trait = 'balanced') {
-  const pf = profileFor(difficulty, trait);
+  const pf = profileFor(difficulty, trait, !!g.rules.bloody);
   const acts = g.actions(s);
   if (!acts.length) return null;
   const P = g.seats[s];
@@ -227,7 +275,7 @@ export function decide(g, s, difficulty = 'normal', trait = 'balanced') {
     const tile = g.claim.tile;
     const threats = threatsFor(g, s);
     const defensive = pf.defend && threats.length && shanten(P.hand, g.hr, P.melds.length) >= pf.defendFrom;
-    const flush = pf.value ? flushSuit(g, s, true) : null;
+    const flush = pf.value ? (flushTarget(g, s) || flushSuit(g, s, true)) : null;
     // 愛做大牌：只碰字牌、同門牌，或手上對子多（往碰碰胡）
     const pairs = Object.values(P.hand.reduce((m, t) => { m[t.c] = (m[t.c] || 0) + 1; return m; }, {})).filter(n => n >= 2).length;
     const valueOk = !pf.value || tile.c[0] === 'z' || (flush && tile.c[0] === flush) || pairs >= 4;
