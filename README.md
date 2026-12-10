@@ -11,7 +11,7 @@ npm start
 
 打開 <http://localhost:8818>。要換埠號：`PORT=9000 npm start`。
 
-**線上版（GitHub Pages）**：<https://aitest-ai.github.io/mahjong-3d/>。靜態網站沒有伺服器，連線改用點對點（WebRTC，透過 PeerJS 免費信令伺服器）：房主的瀏覽器就是這桌的伺服器，開打後房主不要關掉或重新整理頁面；其他人斷線重新整理可以回到座位。少數公司或學校網路會擋點對點連線。推到 `claude/**` 或 `main` 分支會自動重新部署（`.github/workflows/pages.yml`）。
+**線上版（GitHub Pages）**：<https://aitest-ai.github.io/mahjong-3d/>。靜態網站沒有伺服器，連線改用點對點（WebRTC，透過 PeerJS 免費信令伺服器）：房主的瀏覽器就是這桌的伺服器，開打後房主不要關掉或重新整理頁面；其他人斷線重新整理可以回到座位。少數公司或學校網路會擋點對點連線。推到 `claude/**` 或 `main` 分支會自動重新部署（`.github/workflows/pages.yml`）。GitHub Pages 會讓瀏覽器快取 10 分鐘，所以打包時每個檔案網址都加上版本號，頁面也會檢查 `version.json`：有新版時在大廳自動更新、打牌中則顯示「重新整理」提示。
 
 **和朋友連線**：同一個 Wi‑Fi 下，朋友打開 `http://你的電腦IP:8818`，輸入 4 碼房號或直接開房間連結就能加入。要讓外網的人玩，把整個資料夾部署到任何能跑 Node.js 的主機（Render、Fly.io、Railway、自己的 VPS 都可以），伺服器會同時提供網頁和 WebSocket（`/ws`）。
 

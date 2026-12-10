@@ -928,5 +928,28 @@ setInterval(() => {
 addEventListener('beforeunload', () => store.set('mj.inNet', S.mode === 'net'));
 
 initLobby();
+
+// 有新版就提示重新整理（GitHub Pages 會快取舊頁面最多 10 分鐘）
+const MY_VERSION = document.querySelector('meta[name="mj-version"]')?.content;
+async function checkVersion() {
+  if (!MY_VERSION) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const { v } = await r.json();
+    if (v && v !== MY_VERSION && !document.querySelector('.update-bar')) {
+      const bar = document.createElement('div');
+      bar.className = 'update-bar';
+      bar.innerHTML = '🆕 有新版本了 <button>重新整理</button>';
+      bar.querySelector('button').onclick = () => { const u = new URL(location.href); u.searchParams.set('v', v); location.replace(u); };
+      document.body.append(bar);
+      // 還在大廳、沒在打牌就直接更新
+      // 還在大廳、沒在打牌就直接更新（同一版只自動跳一次，避免 CDN 還沒更新時一直重整）
+      const already = new URL(location.href).searchParams.get('v') === v;
+      if (!already && !S.view && !$('#lobby').classList.contains('hidden')) bar.querySelector('button').click();
+    }
+  } catch { /* 離線就算了 */ }
+}
+checkVersion();
+setInterval(checkVersion, 5 * 60 * 1000);
 window.__mj = S;
 window.__scene = scene;

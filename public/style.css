@@ -241,3 +241,5 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 .tut-fb { margin-top: 10px; }
 .tut ul { line-height: 1.8; }
 @media (max-width: 720px) { .tut-hand .timg.lg, .tut-opts.wide .tut-opt .timg.lg { height: 32px; } .tut-opt .timg.lg { height: 40px; } }
+.update-bar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 50; background: #1b5e20; border: 1px solid #a5d6a7; border-radius: 12px; padding: 6px 12px; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
+.update-bar button { margin-left: 8px; padding: 3px 10px; }
