@@ -69,7 +69,7 @@ export class Room {
 
   start() {
     while (this.seats.some(s => !s)) this.addBot();
-    this.game = new Game({ variant: this.opts.variant, hands: this.opts.hands, fun: this.opts.fun, minFan: this.opts.minFan });
+    this.game = new Game({ variant: this.opts.variant, hands: this.opts.hands, fun: this.opts.fun, minFan: this.opts.minFan, gbMinFan: this.opts.gbMinFan });
     this.game.dealer = Math.floor(Math.random() * 4);
     this.game.startHand();
     this.step();

@@ -1,6 +1,7 @@
 // 各規則計分。scoreWin(g, seat, ctx) → { units, items:[[名稱, 值]], pay:{ron}|{tsumoDealer,tsumoOther}, limit? } 或 null（不成立）
 import { idx, codeOf, isHonor, isDragon, isWind, doraFromIndicator, toCounts } from './tiles.js';
 import { decompose, isSevenPairs, isKokushi, splitWild, waits as waitsOf } from './hand.js';
+import { guobiaoScore } from './guobiao.js';
 
 const YAO = i => i >= 27 || i % 9 === 0 || i % 9 === 8;
 const TERM = i => i < 27 && (i % 9 === 0 || i % 9 === 8);
@@ -483,7 +484,9 @@ function pushdownScore(g, seat, ctx) {
   return { units: pts, items, label: `${pts} 分`, total: v, pay: ctx.tsumo ? { tsumoDealer: v, tsumoOther: v } : { ron: v * 2 } };
 }
 
-const SCORERS = { riichi: riichiScore, taiwan: taiwanScore, hongkong: hongkongScore, sichuan: sichuanScore, fuzhou: fuzhouScore, pushdown: pushdownScore };
+function gbScore(g, seat, ctx) { return guobiaoScore(g, seat, ctx, interpretations(g, seat, ctx)); }
+
+const SCORERS = { guobiao: gbScore, riichi: riichiScore, taiwan: taiwanScore, hongkong: hongkongScore, sichuan: sichuanScore, fuzhou: fuzhouScore, pushdown: pushdownScore };
 
 export function scoreWin(g, seat, ctx) {
   return SCORERS[g.rules.key](g, seat, ctx);

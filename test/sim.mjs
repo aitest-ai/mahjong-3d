@@ -1,6 +1,6 @@
 import { Game } from '../shared/game.js';
 import { decide } from '../shared/ai.js';
-const variants = process.argv[2] ? [process.argv[2]] : ['taiwan','riichi','fuzhou','sichuan','hongkong','pushdown'];
+const variants = process.argv[2] ? [process.argv[2]] : ['taiwan','riichi','fuzhou','sichuan','hongkong','guobiao','pushdown'];
 const N = +process.argv[3] || 20;
 for (const v of variants) {
   const stats = { hands: 0, wins: 0, draws: 0, tsumo: 0, steps: 0, items: {} };

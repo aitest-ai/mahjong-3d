@@ -113,6 +113,34 @@ export function splitWild(tiles, wildCodes) {
   return { cnt: toCounts(normal), w: wild.length };
 }
 
+// ---------- 國標：全不靠／七星不靠／組合龍 ----------
+// 三門各取 147、258、369 的一種排列
+export const KNIT_PERMS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map(p => {
+  const set = [];
+  p.forEach((suit, k) => { for (const n of [k, k + 3, k + 6]) set.push(suit * 9 + n); });
+  return set;
+});
+
+export function isQuanbukao(cnt) {
+  if (cnt.reduce((a, b) => a + b, 0) !== 14 || cnt.some(n => n > 1)) return false;
+  const suited = [];
+  for (let i = 0; i < 27; i++) if (cnt[i]) suited.push(i);
+  return KNIT_PERMS.some(set => suited.every(i => set.includes(i)));
+}
+
+// 回傳組合龍用到的排列（找不到回傳 null）
+export function zuhelongPerm(cnt, need) {
+  const total = cnt.reduce((a, b) => a + b, 0);
+  if (total !== 9 + (need - 3) * 3 + 2) return null;
+  for (const set of KNIT_PERMS) {
+    if (!set.every(i => cnt[i] > 0)) continue;
+    const rest = cnt.slice();
+    set.forEach(i => rest[i]--);
+    if (isStandardWin(rest, 0, need - 3)) return set;
+  }
+  return null;
+}
+
 // 依規則判斷是否胡牌形
 export function winShapes(tiles, rules, meldCount) {
   const { cnt, w } = splitWild(tiles, rules.wildCodes || []);
@@ -121,6 +149,10 @@ export function winShapes(tiles, rules, meldCount) {
   if (isStandardWin(cnt, w, need)) res.push('standard');
   if (meldCount === 0 && rules.sevenPairs && isSevenPairs(cnt, w, rules.sevenPairsDistinct !== false)) res.push('sevenPairs');
   if (meldCount === 0 && rules.kokushi && isKokushi(cnt, w)) res.push('kokushi');
+  if (rules.knitted && !w) {
+    if (meldCount === 0 && isQuanbukao(cnt)) res.push('quanbukao');
+    if (need >= 3 && zuhelongPerm(cnt, need)) res.push('zuhelong');
+  }
   return res;
 }
 

@@ -66,8 +66,10 @@ function initLobby() {
     S.variant = v; store.set('mj.variant', v);
     [...$('#variantGrid').children].forEach(b => b.classList.toggle('on', b.dataset.v === v));
     $('#minFanWrap').classList.toggle('hidden', v !== 'hongkong');
+    $('#gbMinWrap').classList.toggle('hidden', v !== 'guobiao');
   };
   $('#minFanWrap').classList.toggle('hidden', S.variant !== 'hongkong');
+  $('#gbMinWrap').classList.toggle('hidden', S.variant !== 'guobiao');
   $('#funGrid').innerHTML = Object.entries(FUN_MODES).map(([k, f]) => `
     <label class="fun"><input type="checkbox" data-f="${k}" ${S.fun[k] ? 'checked' : ''}><div><b>${esc(f.name)}</b><span>${esc(f.desc)}</span></div></label>`).join('');
   $('#funGrid').onchange = e => { const k = e.target.dataset.f; if (k) { S.fun[k] = e.target.checked; store.set('mj.fun', S.fun); } };
@@ -101,7 +103,7 @@ function myName() { return S.profile.name || '我'; }
 function gatherOpts() {
   return {
     variant: S.variant, hands: +$('#optHands').value, difficulty: $('#optDiff').value,
-    minFan: +$('#optMinFan').value, fun: { ...S.fun },
+    minFan: +$('#optMinFan').value, gbMinFan: +$('#optGbMin').value, fun: { ...S.fun },
   };
 }
 
@@ -636,6 +638,7 @@ const RULE_DETAIL = {
   fuzhou: `<ul><li>16 張；本遊戲採「字牌全當花」版本，手牌只有萬筒條。</li><li>開局翻一張「金」，其餘同樣的 3 張是萬能牌，金不能打出。</li><li><b>有金只能自摸</b>，沒金才可以胡別人打的牌。</li><li>計分（底5＋花＋金＋槓＋連莊）× 倍數：平胡×1、自摸×2、三金倒×3（手上 3 張金直接胡）、搶金×4（開金時剛好能胡就搶走那張金）、金雀×3（兩張金當眼）、遊金×4（拿金單吊、摸什麼都胡）、金龍×5、清一色×4、無花無槓再×2。</li></ul>`,
   sichuan: `<ul><li>108 張（只有萬筒條），<b>不能吃</b>。</li><li>開局換三張（同花色 3 張，隨機給下家/對家/上家），再「定缺」一門，那門牌要先打光，手上還有缺門不能胡。</li><li><b>血戰到底</b>：有人胡了，其他人繼續打，直到剩一人或摸完。一炮多響。</li><li>刮風下雨：直槓放槓的人付 2 倍、補槓每人付 1 倍、暗槓每人付 2 倍。槓後放炮「呼叫轉移」。</li><li>番：對對胡1、清一色2、七對2、龍七對3、帶么九2、金鉤釣2、每個根1、自摸1、槓上花1、槓上炮1、搶槓1、海底1，5 番封頂。流局查花豬、查大叫。</li></ul>`,
   hongkong: `<ul><li>144 張（含花），手牌 13 張，可吃碰槓。</li><li>起糊番數可設定（0/1/3 番）。</li><li>番：自摸1、門前清1、無花1、正花1、一台花2、三元牌1、門風/圈風1、平糊1、對對糊3、混一色3、清一色7、小三元5、大三元8、小四喜10、大四喜13、字一色10、十三么13、七對子4、坎坎糊8、海底/槓上開花/搶槓各1。10 番爆棚。</li></ul>`,
+  guobiao: `<ul><li>中國麻將競賽規則（MCR）：144 張含花、13 張手牌、可吃碰槓。</li><li><b>8 番起和</b>（花牌每張 1 番，但不算在 8 番內）；大廳可改成 4 番或不限來練習。</li><li>計分：放槍者付「番數＋8」，另外兩家各付 8；自摸三家各付「番數＋8」。每局換莊，不連莊。</li><li>不重複原則：算了大番就不算它包含的小番（例如大三元不再算雙箭刻、箭刻）。</li><li>特殊牌型：十三么、七對、連七對、全不靠（147/258/369 加字牌各一張）、七星不靠（全不靠且七種字牌都有）、組合龍（147/258/369 三門＋一組面子＋一對）。</li><li>常見番：88 大四喜、大三元、綠一色、九蓮寶燈、四槓、連七對、十三么；64 清么九、小四喜、小三元、字一色、四暗刻、一色雙龍會；24 七對、清一色、全雙刻、一色三同順、一色三節高、全大/中/小；16 清龍、三色雙龍會、一色三步高、全帶五、三同刻、三暗刻；12 全不靠、組合龍、大於五、小於五、三風刻；8 花龍、推不倒、三色三同順、三色三節高、無番和、妙手回春、海底撈月、槓上開花、搶槓和；6 碰碰和、混一色、三色三步高、五門齊、全求人、雙暗槓、雙箭刻；4 全帶么、不求人、雙明槓、和絕張；2 箭刻、圈風刻、門風刻、門前清、平和、四歸一、雙同刻、雙暗刻、暗槓、斷么；1 一般高、喜相逢、連六、老少副、么九刻、明槓、缺一門、無字、邊張、嵌張、單釣將、自摸。</li></ul>`,
   pushdown: `<ul><li>最簡單入門：136 張、13 張手牌，<b>不能吃</b>、能碰槓。</li><li>4 張紅中是「癩子」，可以當任何牌（但不能拿去碰）。</li><li>什麼牌型都能胡（七對也行），不用算複雜番種。</li><li>分數：胡1、自摸1、硬胡（沒用癩子）1、七對2、碰碰胡2、清一色3、槓上開花2。</li></ul>`,
 };
 

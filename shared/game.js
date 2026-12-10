@@ -47,7 +47,7 @@ export class Game {
     this.event = ev ? ev.key : null;
     this.hr = { ...R, wildCodes: [...R.wildCodes] };
     if (this.event === 'redWild') {
-      if (R.honors && !R.honorsAreFlowers && !this.hr.wildCodes.includes('z5')) this.hr.wildCodes.push('z5');
+      if (R.honors && !R.honorsAreFlowers && !R.knitted && !this.hr.wildCodes.includes('z5')) this.hr.wildCodes.push('z5');
       else this.event = 'calm';
     }
     const tiles = buildTileSet(R, this.rng);
@@ -287,6 +287,11 @@ export class Game {
     const full = { ...ctx, tile, haitei: this.liveCount() <= 0, rinshan: ctx.tsumo && this.rinshan };
     if (ctx.tsumo && R.gold) full.youjin = this.isYoujin(s, tile);
     if (!ctx.tsumo && this.afterKan) full.afterKanDiscard = true;
+    if (R.key === 'guobiao') {
+      let seen = 0;
+      for (const Q of this.seats) { seen += Q.discards.filter(d => d.c === tile.c && d.id !== tile.id).length; for (const m of Q.melds) seen += m.tiles.filter(t => t.c === tile.c && t.id !== tile.id).length; }
+      full.lastOfKind = seen >= 3;
+    }
     const sc = scoreWin(this, s, full);
     if (!sc || sc.belowMin) return null;
     return sc;
@@ -635,6 +640,7 @@ export class Game {
       } else {
         const v = (sc.pay.ron + honba * 300) * mult;
         d[ctx.from] -= v; d[s] += v;
+        if (sc.pay.ronOthers) for (const o of this.activeSeats()) if (o !== s && o !== ctx.from) { d[o] -= sc.pay.ronOthers * mult; d[s] += sc.pay.ronOthers * mult; }
       }
       if (R.key === 'riichi' && this.riichiPot && s === winners[0]) { d[s] += this.riichiPot * 1000; this.riichiPot = 0; }
       if (R.key === 'sichuan' && ctx.afterKanDiscard && !ctx.tsumo) {
@@ -716,7 +722,7 @@ export class Game {
         if (!stay) { this.dealer = nd; this.passes++; }
       } else stay = true;
     } else {
-      stay = dealerWon || (drawn && R.dealerStaysOnDraw && (R.key !== 'riichi' || this.tenpaiAtDraw?.[this.dealer]));
+      stay = !R.alwaysRotate && (dealerWon || (drawn && R.dealerStaysOnDraw && (R.key !== 'riichi' || this.tenpaiAtDraw?.[this.dealer])));
       if (!stay) { this.dealer = (this.dealer + 1) % 4; this.passes++; }
     }
     this.renchan = stay ? this.renchan + 1 : (R.key === 'riichi' && drawn ? this.renchan + 1 : 0);

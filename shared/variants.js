@@ -59,6 +59,17 @@ export const VARIANTS = {
     multiRon: false, minFan: 3,
     startPoints: 5000, base: 8, unitName: '番', maxFan: 10,
   },
+  guobiao: {
+    key: 'guobiao',
+    name: '中國國標麻將',
+    region: '中國（MCR 競賽規則）',
+    blurb: '比賽用規則：81 種番、8 番起和、花牌另計。有全不靠、組合龍、七星不靠等特殊牌型。每局換莊，不連莊。',
+    handSize: 13, setsNeeded: 4,
+    suits: ['m', 'p', 's'], honors: true, flowers: true,
+    chi: true, sevenPairs: true, sevenPairsDistinct: false, kokushi: true, knitted: true,
+    multiRon: false, minFan: 8, alwaysRotate: true,
+    startPoints: 2000, perUnit: 1, unitName: '番',
+  },
   pushdown: {
     key: 'pushdown',
     name: '新手推倒胡（紅中癩子）',
@@ -104,6 +115,7 @@ export function buildRules(variantKey, opts = {}) {
   const v = { ...VARIANTS[variantKey] };
   v.wildCodes = [...(v.wildCodes || [])];
   if (opts.minFan != null && v.key === 'hongkong') v.minFan = opts.minFan;
+  if (opts.gbMinFan != null && v.key === 'guobiao') v.minFan = opts.gbMinFan;
   if (v.key === 'sichuan') v.allowed = c => c[0] !== 'z';
   return v;
 }
