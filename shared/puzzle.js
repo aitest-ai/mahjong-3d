@@ -120,7 +120,7 @@ export function analyzeValue(variant, tiles, melds = []) {
     rest.splice(rest.findIndex(t => t.c === c), 1);
     const sh = shanten(rest, g.hr, melds.length);
     const wl = sh === 0 ? waits(rest, g.hr, melds.length) : [];
-    let total = 0, valid = 0, bestLabel = '', bestVal = -1;
+    let total = 0, valid = 0, ev = 0, bestLabel = '', bestVal = -1;
     const validWaits = [];
     for (const w of wl) {
       const left = Math.max(0, 4 - seen[idx(w)]);
@@ -129,12 +129,15 @@ export function analyzeValue(variant, tiles, melds = []) {
       const sc = scoreWin(g, 0, { tsumo: false, tile: { id: -5, c: w }, from: 1 });
       if (sc && !sc.belowMin) {
         valid += left; validWaits.push(w);
+        ev += left * (sc.units || 0);
         if (sc.total > bestVal) { bestVal = sc.total; bestLabel = sc.label; }
       }
     }
-    res.push({ c, sh, waits: wl, validWaits, total, valid, bestLabel });
+    res.push({ c, sh, waits: wl, validWaits, total, valid, ev, bestLabel });
   }
-  res.sort((a, b) => b.valid - a.valid || a.sh - b.sh || b.total - a.total || idx(a.c) - idx(b.c));
+  // 臺灣沒有起胡門檻：比「張數 × 台數」（期望台數）；其他規則比能胡的張數
+  if (variant === 'taiwan') res.sort((a, b) => a.sh - b.sh || b.ev - a.ev || b.total - a.total || idx(a.c) - idx(b.c));
+  else res.sort((a, b) => b.valid - a.valid || a.sh - b.sh || b.total - a.total || idx(a.c) - idx(b.c));
   return res;
 }
 
@@ -152,12 +155,12 @@ function completeHand(rng, sets, honors = true) {
   return { codes: out, pool };
 }
 
-export function advancedPuzzles(dateStr, count = 4) {
+export function advancedPuzzles(dateStr, count = 5) {
   const rng = makeRng(dateSeed('adv:' + dateStr) || 7);
   const list = [];
   let guard = 0;
   while (list.length < count && guard++ < 3000) {
-    const variant = ['riichi', 'riichi', 'hongkong', 'guobiao'][list.length] || 'riichi';
+    const variant = ['riichi', 'riichi', 'hongkong', 'guobiao', 'taiwan'][list.length] || 'riichi';
     let melds = [];
     let codes;
     if (variant === 'riichi') {
@@ -168,9 +171,10 @@ export function advancedPuzzles(dateStr, count = 4) {
       codes = h.codes;
       if (codes.length !== 11) continue;
     } else {
-      const h = completeHand(rng, 4);
+      const sets = variant === 'taiwan' ? 5 : 4;
+      const h = completeHand(rng, sets);
       codes = h.codes;
-      if (codes.length !== 14) continue;
+      if (codes.length !== sets * 3 + 2) continue;
     }
     // 換掉一張，做成「摸了一張要打」的局面
     const j = Math.floor(rng() * codes.length);
@@ -184,11 +188,12 @@ export function advancedPuzzles(dateStr, count = 4) {
     if (tenpaiOpts.length < 2) continue;
     const best = a[0];
     if (!best.valid) continue;
+    const key = variant === 'taiwan' ? 'ev' : 'valid';
     const rawBest = tenpaiOpts.slice().sort((x, y) => y.total - x.total)[0];
-    const trap = rawBest.c !== best.c && rawBest.valid < best.valid;
+    const trap = rawBest.c !== best.c && rawBest[key] < best[key];
     // 優先收「進張最多的那張其實胡不了／比較差」的題目；後段放寬
     if (!trap && guard < 2000) continue;
-    if (a[1] && a[1].valid === best.valid) continue;
+    if (a[1] && a[1][key] === best[key]) continue;
     list.push({ variant, tiles, melds, answer: best.c, analysis: a, trap });
   }
   return list;

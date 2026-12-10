@@ -49,7 +49,7 @@ export function openDaily({ openModal, toast, startDailyGame }) {
   const d = load();
   const rec = (d.puzzles[date] ||= { answers: [] });
   // 題組版本變了（例如從 3 題變 4 題）就重來，避免舊答案對到新題目
-  if (rec.advV !== 2) { rec.adv = []; rec.advV = 2; }
+  if (rec.advV !== 3) { rec.adv = []; rec.advV = 3; }
   rec.adv ||= [];
   const go = dailyGameOpts(date);
   const gameRec = d.games[date];
@@ -72,7 +72,7 @@ export function openDaily({ openModal, toast, startDailyGame }) {
         <p class="dots">${puzzles.map((_, i) => (i < r.length ? (r[i] ? '🟩' : '🟥') : '⬜')).join('')}</p>
         <button class="primary" id="dPlay">${done ? '看解析' : rec.answers.length ? '繼續作答' : '開始作答'}</button>
         <p class="note">連續完成：${streak(d)} 天</p></div>
-      <div class="dcard"><h3>🎯 進階何切</h3><p>要算役、算番的 ${adv.length} 題（立直、港式、國標）：進張最多的那張，不一定胡得了。</p>
+      <div class="dcard"><h3>🎯 進階何切</h3><p>要算役、算番的 ${adv.length} 題（立直、港式、國標、台數）：進張最多的那張，不一定胡得了。</p>
         <p class="dots">${adv.map((_, i) => (i < ar.length ? (ar[i] ? '🟨' : '🟥') : '⬜')).join('')}</p>
         <button class="primary" id="dAdv">${advDone ? '看解析' : rec.adv.length ? '繼續作答' : '開始作答'}</button></div>
       <div class="dcard"><h3>🀄 每日牌局</h3><p>今天的規則：<b>${esc(VARIANTS[go.variant].name)}</b>。同一天每個人拿到的牌牆和莊家都一樣，打一圈比分數。沒有技能卡、轉盤和提示。</p>
@@ -129,8 +129,9 @@ export function openDaily({ openModal, toast, startDailyGame }) {
     riichi: '日本立直。你已經<b>吃了一組</b>，所以不能立直，胡牌要靠別的役（斷么九、役牌、混一色…）。<b>打哪張，能胡的「有役」牌最多？</b>',
     hongkong: '香港廣東牌，門清，<b>起糊 3 番</b>。你手上沒有花（無花 1 番）、門前清放槍也有 1 番，所以還要再 1 番（平糊、三元牌、門風圈風、混一色…）。<b>打哪張，能胡的「夠 3 番」牌最多？</b>',
     guobiao: '中國國標，門清。胡牌要<b>至少 8 番</b>（花不算）。<b>打哪張，能胡的「夠 8 番」牌最多？</b>',
+    taiwan: '臺灣十六張，門清、閒家、沒有花。臺灣沒有起胡門檻，聽什麼都能胡，但台數不同。<b>打哪張，「每張能胡的牌 × 台數」加起來最多（期望台數最高）？</b>',
   }[p.variant]);
-  const VN = { riichi: '日本立直', hongkong: '香港廣東牌', guobiao: '中國國標' };
+  const VN = { riichi: '日本立直', hongkong: '香港廣東牌', guobiao: '中國國標', taiwan: '臺灣十六張' };
 
   function askAdv(i) {
     const p = adv[i];
@@ -144,7 +145,7 @@ export function openDaily({ openModal, toast, startDailyGame }) {
     const pick = rec.adv[i];
     const ok = pick === p.answer;
     const list = p.analysis.filter(a => a.sh === 0 || a.c === pick || a.c === p.answer);
-    const row = a => `<tr class="${a.c === p.answer ? 'best' : ''} ${a.c === pick ? 'mine' : ''}"><td>${tileImg(a.c, false, 'sm')}</td><td>${a.sh === 0 ? `聽 ${a.waits.map(c => tileImg(c, false, 'sm')).join('')}（${a.total} 張）` : `${a.sh} 向聽`}</td><td>${a.validWaits.length ? a.validWaits.map(c => tileImg(c, false, 'sm')).join('') : a.sh === 0 ? '<span class="neg">都沒役／不夠番</span>' : '—'}</td><td><b>${a.valid}</b> 張</td><td>${esc(a.bestLabel || '')}</td></tr>`;
+    const row = a => `<tr class="${a.c === p.answer ? 'best' : ''} ${a.c === pick ? 'mine' : ''}"><td>${tileImg(a.c, false, 'sm')}</td><td>${a.sh === 0 ? `聽 ${a.waits.map(c => tileImg(c, false, 'sm')).join('')}（${a.total} 張）` : `${a.sh} 向聽`}</td><td>${a.validWaits.length ? a.validWaits.map(c => tileImg(c, false, 'sm')).join('') : a.sh === 0 ? '<span class="neg">都沒役／不夠番</span>' : '—'}</td><td><b>${a.valid}</b> 張${p.variant === 'taiwan' && a.valid ? `<br><small>期望 ${a.ev} 台</small>` : ''}</td><td>${esc(a.bestLabel || '')}</td></tr>`;
     const next = i + 1 < adv.length;
     openModal(`<div class="daily"><h2>${ok ? '⭕ 答對了！' : '❌ 差一點'}　<small>進階第 ${i + 1} 題</small></h2>
       ${meldHTML(p)}${handHTML(p, false, { answer: p.answer, pick })}

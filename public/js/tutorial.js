@@ -14,14 +14,26 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i 
 const T = codes => codes.map((c, i) => ({ id: i, c }));
 const imgs = (codes, cls = '') => codes.map(c => tileImg(c, false, cls)).join('');
 
-const OLD_ORDER = ['tiles', 'sets', 'win', 'waits', 'discard', 'calls', 'tai', 'rules'];
+// 舊版進度存的是單元序號：7 單元版第 7 課是「各地規則」，8 單元版第 7 課是「算台數」、第 8 課是「各地規則」
+const ORDER7 = ['tiles', 'sets', 'win', 'waits', 'discard', 'calls', 'rules'];
+const ORDER8 = ['tiles', 'sets', 'win', 'waits', 'discard', 'calls', 'tai', 'rules'];
 function loadP() {
   let p;
   try { p = JSON.parse(localStorage.getItem(KEY)) || { done: [] }; } catch { p = { done: [] }; }
-  p.done = [...new Set((p.done || []).map(x => (typeof x === 'number' ? OLD_ORDER[x] : x)).filter(Boolean))];
+  let done = p.done || [];
+  if (done.some(x => typeof x === 'number')) {
+    // 有第 7 課（索引 6）卻沒有第 8 課（索引 7）→ 來自 7 單元版
+    const order = done.includes(6) && !done.includes(7) ? ORDER7 : ORDER8;
+    done = done.map(x => (typeof x === 'number' ? order[x] : x));
+  } else if (!p.v && done.includes('tai') && !done.includes('rules') && !done.includes('yaku') && !done.includes('gb8')) {
+    // 上一版把 7 單元版的「各地規則」誤轉成「算台數」並存了起來：改回來
+    done = done.map(x => (x === 'tai' ? 'rules' : x));
+  }
+  p.done = [...new Set(done.filter(Boolean))];
+  p.v = 2;
   return p;
 }
-function saveP(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* 無痕模式 */ } }
+function saveP(p) { try { localStorage.setItem(KEY, JSON.stringify({ ...p, v: 2 })); } catch { /* 無痕模式 */ } }
 export function tutorialDone() { const d = loadP().done; return LESSONS.filter(l => !l.adv).every(l => d.includes(l.id)); }
 export function tutorialStarted() { return loadP().done.length > 0; }
 
@@ -63,7 +75,7 @@ function scoringQuestion(variant) {
   g.dealer = 1; g.renchan = 0; g.doraInd = []; g.noCallsYet = false; g.turnCount = [6, 6, 6, 6];
   g.seats.forEach(P => { P.discards = []; P.flowers = []; P.melds = []; P.riichi = false; });
   g.wall = g.wall.concat(new Array(40).fill({ id: -99, c: 'm1' }));
-  const open = variant === 'riichi' && Math.random() < 0.5;
+  const open = (variant === 'riichi' || variant === 'hongkong') && Math.random() < 0.5;
   let codes = winningHand(4), melds = [];
   if (open) {
     // 把一組順子變成吃來的
@@ -87,7 +99,7 @@ function scoringQuestion(variant) {
   const meldHTML = melds.length ? `<span style="width:14px"></span><small>吃：</small>${imgs(melds[0].tiles.map(t => t.c), 'lg')}` : '';
   return {
     sc, open: !!melds.length,
-    text: `你是<b>閒家（北家）、東風場</b>，${melds.length ? '<b>吃過一組</b>' : '<b>門清</b>'}，${tsumo ? '<b>自摸</b>' : '<b>胡別人打的牌</b>'}${variant === 'riichi' ? '，沒立直、沒寶牌' : ''}。`,
+    text: `你是<b>閒家（北家）、東風場</b>，${melds.length ? '<b>吃過一組</b>' : '<b>門清</b>'}，${tsumo ? '<b>自摸</b>' : '<b>胡別人打的牌</b>'}${variant === 'riichi' ? '，沒立直、沒寶牌' : variant === 'hongkong' ? '，<b>沒有花牌</b>' : ''}。`,
     html: `<div class="tut-hand">${imgs(hand, 'lg')}<span style="width:14px"></span>${tileImg(win.c, false, 'lg')}${meldHTML}</div><small class="note">手牌後面單獨那張是胡的牌</small>`,
   };
 }
@@ -314,6 +326,32 @@ const LESSONS = [
       };
     },
   },
+  {
+    id: 'hk3', adv: true,
+    title: '港式：夠不夠起糊 3 番',
+    intro: `<p>香港廣東牌通常要<b>至少 3 番</b>才能胡（本遊戲大廳可以改成 0、1、3 番）。</p>
+      <table class="deltas"><tr><th>常見番</th><th>番</th><th>說明</th></tr>
+      <tr><td>無花／正花</td><td>1</td><td>一張花都沒有；或摸到自己座位的花</td></tr>
+      <tr><td>門前清／自摸</td><td>1／1</td><td>沒吃碰；自己摸到</td></tr>
+      <tr><td>平糊</td><td>1</td><td>全部順子</td></tr>
+      <tr><td>三元牌、門風、圈風刻子</td><td>各 1</td><td>中發白、自己的風、這一圈的風</td></tr>
+      <tr><td>對對糊／混一色／清一色</td><td>3／3／7</td><td>全刻子／一色加字／只有一色</td></tr>
+      <tr><td>小三元／大三元</td><td>5／8</td><td>…最多 10 番（爆棚）</td></tr></table>
+      <p>沒有任何番叫「雞糊」，起糊 3 番時不能胡。</p>`,
+    count: 3,
+    make() {
+      const want = Math.random() < 0.5;
+      let q;
+      for (let k = 0; k < 80; k++) { q = scoringQuestion('hongkong'); if (q.sc && !q.sc.belowMin === want) break; }
+      const ok = q.sc && !q.sc.belowMin;
+      return {
+        kind: 'pick',
+        prompt: `${q.text}起糊 3 番，這把能胡嗎？${q.html}`,
+        options: [{ html: '夠 3 番，可以胡', ok }, { html: '不夠，不能胡', ok: !ok }],
+        explain: `${(q.sc?.items || []).map(([n, v]) => `${n} ${v}`).join('、') || '沒有番（雞糊）'}，共 ${q.sc?.units ?? 0} 番：${ok ? '夠起糊，可以胡。' : '不到 3 番，不能胡。'}`,
+      };
+    },
+  },
 ];
 
 export function openTutorial({ openModal, toast, startPractice }) {
@@ -389,7 +427,7 @@ export function openTutorial({ openModal, toast, startPractice }) {
   }
 
   function finishAdv() {
-    openModal(`<div class="tut"><h2>🏅 進階篇完成！</h2><p>你已經會算臺灣台數、知道日麻要有役、國標要 8 番。</p>
+    openModal(`<div class="tut"><h2>🏅 進階篇完成！</h2><p>你已經會算臺灣台數、知道日麻要有役、國標要 8 番、港式要夠起糊番數。</p>
       <p>想練算番，可以試試大廳的「📅 每日挑戰 → 🎯 進階何切」。</p><p><button id="tutMenu">回目錄</button></p></div>`);
     toast('🏅 進階篇完成！');
     document.querySelector('#tutMenu').onclick = menu;
