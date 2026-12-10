@@ -48,6 +48,8 @@ export function openDaily({ openModal, toast, startDailyGame }) {
   const adv = advancedPuzzles(date);
   const d = load();
   const rec = (d.puzzles[date] ||= { answers: [] });
+  // 題組版本變了（例如從 3 題變 4 題）就重來，避免舊答案對到新題目
+  if (rec.advV !== 2) { rec.adv = []; rec.advV = 2; }
   rec.adv ||= [];
   const go = dailyGameOpts(date);
   const gameRec = d.games[date];
@@ -70,7 +72,7 @@ export function openDaily({ openModal, toast, startDailyGame }) {
         <p class="dots">${puzzles.map((_, i) => (i < r.length ? (r[i] ? '🟩' : '🟥') : '⬜')).join('')}</p>
         <button class="primary" id="dPlay">${done ? '看解析' : rec.answers.length ? '繼續作答' : '開始作答'}</button>
         <p class="note">連續完成：${streak(d)} 天</p></div>
-      <div class="dcard"><h3>🎯 進階何切</h3><p>要算役、算番的 ${adv.length} 題：進張最多的那張，不一定胡得了。</p>
+      <div class="dcard"><h3>🎯 進階何切</h3><p>要算役、算番的 ${adv.length} 題（立直、港式、國標）：進張最多的那張，不一定胡得了。</p>
         <p class="dots">${adv.map((_, i) => (i < ar.length ? (ar[i] ? '🟨' : '🟥') : '⬜')).join('')}</p>
         <button class="primary" id="dAdv">${advDone ? '看解析' : rec.adv.length ? '繼續作答' : '開始作答'}</button></div>
       <div class="dcard"><h3>🀄 每日牌局</h3><p>今天的規則：<b>${esc(VARIANTS[go.variant].name)}</b>。同一天每個人拿到的牌牆和莊家都一樣，打一圈比分數。沒有技能卡、轉盤和提示。</p>
@@ -123,13 +125,16 @@ export function openDaily({ openModal, toast, startDailyGame }) {
 
   // ---- 進階題 ----
   const meldHTML = p => p.melds.length ? `<div class="dmeld">副露：${p.melds.map(m => m.tiles.map(t => tileImg(t.c, false, 'lg')).join('')).join(' ')}</div>` : '';
-  const advPrompt = p => (p.variant === 'riichi'
-    ? '日本立直。你已經<b>吃了一組</b>，所以不能立直，胡牌要靠別的役（斷么九、役牌、混一色…）。<b>打哪張，能胡的「有役」牌最多？</b>'
-    : '中國國標，門清。胡牌要<b>至少 8 番</b>（花不算）。<b>打哪張，能胡的「夠 8 番」牌最多？</b>');
+  const advPrompt = p => ({
+    riichi: '日本立直。你已經<b>吃了一組</b>，所以不能立直，胡牌要靠別的役（斷么九、役牌、混一色…）。<b>打哪張，能胡的「有役」牌最多？</b>',
+    hongkong: '香港廣東牌，門清，<b>起糊 3 番</b>。你手上沒有花（無花 1 番）、門前清放槍也有 1 番，所以還要再 1 番（平糊、三元牌、門風圈風、混一色…）。<b>打哪張，能胡的「夠 3 番」牌最多？</b>',
+    guobiao: '中國國標，門清。胡牌要<b>至少 8 番</b>（花不算）。<b>打哪張，能胡的「夠 8 番」牌最多？</b>',
+  }[p.variant]);
+  const VN = { riichi: '日本立直', hongkong: '香港廣東牌', guobiao: '中國國標' };
 
   function askAdv(i) {
     const p = adv[i];
-    openModal(`<div class="daily"><h2>🎯 進階第 ${i + 1} / ${adv.length} 題　<small>${p.variant === 'riichi' ? '日本立直' : '中國國標'}</small></h2>
+    openModal(`<div class="daily"><h2>🎯 進階第 ${i + 1} / ${adv.length} 題　<small>${VN[p.variant]}</small></h2>
       <p>${advPrompt(p)}</p>${meldHTML(p)}${handHTML(p, true)}<p class="note">以放槍胡牌計算；沒有寶牌、不是第一巡、你是閒家、東風場北家。</p></div>`);
     document.querySelectorAll('.dhand .dt').forEach(b => { b.onclick = () => { rec.adv[i] = b.dataset.c; save(d); reviewAdv(i); }; });
   }

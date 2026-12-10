@@ -194,11 +194,21 @@ export function chooseDiscard(g, s, candidates, difficulty = 'normal', trait = '
   const flush = !pf.easy ? flushSuit(g, s, pf.value) : null;
   // 愛做大牌：若「只留一色＋字牌」的向聽數不比正常多 2 以上，就照一色牌的效率打
   const fsuit = pf.value ? flushTarget(g, s) : null;
-  let fMode = false;
-  if (fsuit) {
+  let fMode = false, fsuit2 = null;
+  if (pf.value) {
+    // 決定做一色後就堅持（每局重來），除非落後太多或主力花色換了
     const nowSh = shanten(P.hand, g.hr, P.melds.length);
-    const fNow = flushEval(g, s, P.hand, P.melds.length, vis, fsuit);
-    fMode = nowSh >= 1 && fNow.sh <= nowSh + 1;
+    const big = g.hr.setsNeeded >= 5;
+    if (P.aiFlush && P.aiFlush !== fsuit && !(fsuit == null && P.aiFlush)) P.aiFlush = null;
+    const suit = P.aiFlush || fsuit;
+    if (suit) {
+      const fNow = flushEval(g, s, P.hand, P.melds.length, vis, suit);
+      const gap = fNow.sh - nowSh;
+      if (P.aiFlush) { if (gap > (big ? 3 : 2)) P.aiFlush = null; }
+      else if (gap <= (big ? 2 : 1)) P.aiFlush = suit;
+      fMode = !!P.aiFlush && (nowSh >= 1 || big);
+      if (fMode) fsuit2 = suit;
+    }
   }
   let best = null;
   for (const [c, a] of byCode) {
@@ -211,7 +221,7 @@ export function chooseDiscard(g, s, candidates, difficulty = 'normal', trait = '
     }
     let score = -e.sh * 1000 + e.uke * 10 + -tileValue(g, s, c);
     if (fMode) {
-      const f = flushEval(g, s, rest, P.melds.length, vis, fsuit);
+      const f = flushEval(g, s, rest, P.melds.length, vis, fsuit2);
       score = -f.sh * 1000 + f.uke * 10 - f.off * 120 - e.sh * 200 - tileValue(g, s, c);
     }
     if (flush && e.sh >= 1 && !fMode) score += c[0] !== flush && c[0] !== 'z' ? (pf.value ? 700 : 40) : 0;
@@ -275,7 +285,7 @@ export function decide(g, s, difficulty = 'normal', trait = 'balanced') {
     const tile = g.claim.tile;
     const threats = threatsFor(g, s);
     const defensive = pf.defend && threats.length && shanten(P.hand, g.hr, P.melds.length) >= pf.defendFrom;
-    const flush = pf.value ? (flushTarget(g, s) || flushSuit(g, s, true)) : null;
+    const flush = pf.value ? (P.aiFlush || flushTarget(g, s) || flushSuit(g, s, true)) : null;
     // 愛做大牌：只碰字牌、同門牌，或手上對子多（往碰碰胡）
     const pairs = Object.values(P.hand.reduce((m, t) => { m[t.c] = (m[t.c] || 0) + 1; return m; }, {})).filter(n => n >= 2).length;
     const valueOk = !pf.value || tile.c[0] === 'z' || (flush && tile.c[0] === flush) || pairs >= 4;

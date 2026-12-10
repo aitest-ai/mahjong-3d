@@ -152,12 +152,12 @@ function completeHand(rng, sets, honors = true) {
   return { codes: out, pool };
 }
 
-export function advancedPuzzles(dateStr, count = 3) {
+export function advancedPuzzles(dateStr, count = 4) {
   const rng = makeRng(dateSeed('adv:' + dateStr) || 7);
   const list = [];
   let guard = 0;
   while (list.length < count && guard++ < 3000) {
-    const variant = list.length < 2 ? 'riichi' : 'guobiao';
+    const variant = ['riichi', 'riichi', 'hongkong', 'guobiao'][list.length] || 'riichi';
     let melds = [];
     let codes;
     if (variant === 'riichi') {
