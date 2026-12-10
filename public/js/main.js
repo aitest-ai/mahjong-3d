@@ -8,6 +8,8 @@ import { TRAITS } from '../shared/ai.js';
 import { hostRoom, joinRoom } from './p2p.js';
 import { recordHand, recordGame, statsHTML, resetStats, exportStats, importStats } from './stats.js';
 import { openDaily, dailyGameOpts, recordDailyGame, dailyShareAfterGame } from './daily.js';
+import { openTutorial, tutorialDone, tutorialStarted } from './tutorial.js';
+import { load as loadStats } from './stats.js';
 
 // 有 Node 伺服器就用 WebSocket；靜態網站（GitHub Pages）改用點對點
 let HAS_SERVER = false;
@@ -94,6 +96,10 @@ function initLobby() {
   };
   $('#btnWatchBots').onclick = () => startSolo(true);
   $('#btnStats').onclick = showStats;
+  const practice = () => { closeModal(); startSolo(false, { variant: 'pushdown', difficulty: 'easy', hands: 1, botTrait: 'mix', fun: { coach: true, skills: false, wheel: false, speed: false } }); };
+  $('#btnTutorial').onclick = () => openTutorial({ openModal, toast, startPractice: practice });
+  if (tutorialDone()) $('#btnTutorial').textContent = '🎓 新手教學（已完成，可複習）';
+  else if (!tutorialStarted() && !loadStats().hands && !new URLSearchParams(location.search).get('room')) setTimeout(() => toast('第一次玩麻將？可以先試試上面的「🎓 新手教學」', 5000), 1200);
   $('#btnDaily').onclick = () => openDaily({ openModal, toast, startDailyGame: go => { closeModal(); startSolo(false, go); } });
   $('#btnRulesAll').onclick = () => showRules(S.variant);
   $('#btnHowTo').onclick = showHowTo;
