@@ -204,3 +204,19 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 .ach div.on { opacity: 1; filter: none; border: 1px solid var(--gold); }
 .ach span { font-size: 24px; } .ach b { display: block; } .ach small { color: var(--muted); font-size: 11px; }
 .toast.ach-toast { border-color: var(--gold); background: rgba(60, 40, 0, .92); font-size: 16px; }
+
+/* 每日挑戰 */
+.daily-btn { background: linear-gradient(180deg, #7e57c2, #4527a0); border-color: #b39ddb; font-weight: 700; }
+.daily-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.dcard { background: #2c2015; border-radius: 12px; padding: 12px; }
+.dcard h3 { margin-top: 0; } .dots { font-size: 22px; letter-spacing: 2px; }
+.dhand { display: flex; flex-wrap: wrap; gap: 3px; margin: 10px 0; }
+.dhand .dt { padding: 2px; background: #fbf8ef; border: 2px solid transparent; border-radius: 6px; }
+.dhand .dt:hover:not(:disabled) { transform: translateY(-6px); border-color: var(--gold); }
+.dhand .dt:disabled { cursor: default; opacity: 1; }
+.dhand .dt.ans { border-color: #2e7d32; box-shadow: 0 0 0 3px #66bb6a; }
+.dhand .dt.wrong { border-color: #c62828; box-shadow: 0 0 0 3px #ef5350; }
+.dhand .timg.lg { height: 52px; box-shadow: none; }
+.dtable tr.best td { background: rgba(102, 187, 106, .18); } .dtable tr.mine td:first-child { outline: 2px solid var(--gold); }
+.dtable td { vertical-align: middle; }
+@media (max-width: 720px) { .dhand .timg.lg { height: 38px; } }

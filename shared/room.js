@@ -104,8 +104,10 @@ export class Room {
 
   start() {
     while (this.seats.some(s => !s)) this.addBot();
-    this.game = new Game({ variant: this.opts.variant, hands: this.opts.hands, fun: this.opts.fun, minFan: this.opts.minFan, gbMinFan: this.opts.gbMinFan });
-    this.game.dealer = Math.floor(Math.random() * 4);
+    const seed = this.opts.seed;
+    this.game = new Game({ variant: this.opts.variant, hands: this.opts.hands, fun: this.opts.fun, minFan: this.opts.minFan, gbMinFan: this.opts.gbMinFan, ...(seed != null ? { seed } : {}) });
+    // 每日牌局：同一天大家的牌牆、莊家都一樣
+    this.game.dealer = seed != null ? seed % 4 : Math.floor(Math.random() * 4);
     this.game.startHand();
     this.step();
   }

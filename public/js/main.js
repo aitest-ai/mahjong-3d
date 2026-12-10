@@ -6,6 +6,7 @@ import { tileName, idx, sortTiles } from '../shared/tiles.js';
 import { Room } from '../shared/room.js';
 import { hostRoom, joinRoom } from './p2p.js';
 import { recordHand, recordGame, statsHTML, resetStats, exportStats, importStats } from './stats.js';
+import { openDaily, dailyGameOpts, recordDailyGame, dailyShareAfterGame } from './daily.js';
 
 // 有 Node 伺服器就用 WebSocket；靜態網站（GitHub Pages）改用點對點
 let HAS_SERVER = false;
@@ -92,6 +93,7 @@ function initLobby() {
   };
   $('#btnWatchBots').onclick = () => startSolo(true);
   $('#btnStats').onclick = showStats;
+  $('#btnDaily').onclick = () => openDaily({ openModal, toast, startDailyGame: go => { closeModal(); startSolo(false, go); } });
   $('#btnRulesAll').onclick = () => showRules(S.variant);
   $('#btnHowTo').onclick = showHowTo;
   const q = new URLSearchParams(location.search).get('room');
@@ -129,12 +131,13 @@ function show(id) {
 }
 
 // ================= 傳輸 =================
-function startSolo(watch = false) {
+function startSolo(watch = false, override = null) {
   closeNet();
   S.mode = 'local';
   S.spectator = watch;
   S.watchBots = watch;
-  const opts = gatherOpts();
+  S.daily = override?.daily || null;
+  const opts = { ...gatherOpts(), ...(override || {}) };
   S.room = new Room({ code: 'SOLO', opts, send: (id, m) => setTimeout(() => onMsg(m), 0), botDelay: +$('#optSpeed').value });
   if (watch) {
     for (let i = 0; i < 4; i++) S.room.addBot(['easy', 'normal', 'hard', opts.difficulty][i]);
@@ -145,7 +148,8 @@ function startSolo(watch = false) {
   }
   S.room.start();
   clearChat();
-  sysChat(watch ? `看電腦對打：${VARIANTS[opts.variant].name}。四家手牌全部攤開，下方可切換跟隨哪一家。` : `單機開始：${VARIANTS[opts.variant].name}。點牌兩下出牌，點頭像可以丟東西。`);
+  if (S.daily) sysChat(`📅 每日牌局 ${S.daily}：${VARIANTS[opts.variant].name}，今天每個人的牌牆都一樣。`);
+  else sysChat(watch ? `看電腦對打：${VARIANTS[opts.variant].name}。四家手牌全部攤開，下方可切換跟隨哪一家。` : `單機開始：${VARIANTS[opts.variant].name}。點牌兩下出牌，點頭像可以丟東西。`);
 }
 
 function closeNet() {
@@ -662,11 +666,21 @@ function showGameOver(final) {
     achToast(recordGame({ variant: S.view.variant, seat: S.view.seat, final, gameKey: S.gameKey, players: final.filter(f => f.seat !== S.view.seat).map(f => f.name) }));
   }
   const medal = ['🥇', '🥈', '🥉', '🎗️'];
-  const html = `<h2>最終排名</h2><table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
+  let dailyLine = '';
+  if (S.daily && !S.spectator && S.view) {
+    const place = final.findIndex(f => f.seat === S.view.seat) + 1;
+    const pts = final[place - 1].points;
+    const rec = recordDailyGame(S.daily, pts, place, S.view.variant);
+    S.dailyShare = dailyShareAfterGame(S.daily, S.view.variant, pts, place);
+    dailyLine = `<p>📅 每日牌局：這次 ${pts.toLocaleString()} 分，今天最佳 ${rec.best.toLocaleString()} 分。<button id="btnDailyShare">📋 複製成績</button></p>`;
+  }
+  const html = `<h2>最終排名</h2>${dailyLine}<table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
     <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnLastReplay">🎬 回放最後一局</button> <button class="big" id="btnBack">回大廳</button>`;
   openModal(html, false);
   if (!S.spectator && final[0].seat === S.view?.seat) { scene.confetti(400); say('恭喜你拿第一'); }
-  $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(S.watchBots); else { show('#waiting'); renderWaiting(); } };
+  $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(S.watchBots, S.daily ? dailyGameOpts(S.daily) : null); else { show('#waiting'); renderWaiting(); } };
+  const ds = $('#btnDailyShare');
+  if (ds) ds.onclick = () => navigator.clipboard?.writeText(S.dailyShare).then(() => toast('已複製')).catch(() => toast('無法複製'));
   $('#btnBack').onclick = () => { closeModal(); quit(); };
   $('#btnLastReplay').onclick = () => { RP.afterGameOver = final; send({ t: 'replay' }); };
 }
