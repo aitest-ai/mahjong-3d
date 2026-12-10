@@ -3,6 +3,8 @@ import { codeOf, idx, tileName, sortTiles } from '../shared/tiles.js';
 import { winShapes, waits, decompose, splitWild } from '../shared/hand.js';
 import { dailyPuzzles } from '../shared/puzzle.js';
 import { VARIANTS } from '../shared/variants.js';
+import { Game } from '../shared/game.js';
+import { scoreWin } from '../shared/scoring.js';
 import { tileImg } from './textures.js';
 
 const KEY = 'mj.tutorial.v1';
@@ -18,15 +20,34 @@ export function tutorialDone() { return loadP().done.length >= LESSONS.length; }
 export function tutorialStarted() { return loadP().done.length > 0; }
 
 // 隨機湊一副 4 組＋1 對的胡牌
-function winningHand() {
+function winningHand(sets = 4) {
   const pool = new Array(34).fill(4), out = [];
   const take = i => { pool[i]--; out.push(codeOf(i)); };
-  while (out.length < 12) {
+  while (out.length < sets * 3) {
     if (Math.random() < 0.65) { const s = rnd(3) * 9 + rnd(7); if (pool[s] && pool[s + 1] && pool[s + 2]) { take(s); take(s + 1); take(s + 2); } }
     else { const i = rnd(34); if (pool[i] >= 3) { take(i); take(i); take(i); } }
   }
   for (;;) { const i = rnd(34); if (pool[i] >= 2) { take(i); take(i); break; } }
   return out;
+}
+
+// 臺灣台數題：用真正的計分程式算答案
+function taiwanQuestion() {
+  const g = new Game({ variant: 'taiwan', hands: 1, fun: {}, seed: rnd(1e9) + 1 });
+  g.startHand();
+  const dealerMe = Math.random() < 0.4;
+  g.dealer = dealerMe ? 0 : 1;
+  g.renchan = 0; g.doraInd = []; g.noCallsYet = false; g.turnCount = [6, 6, 6, 6];
+  g.seats.forEach(P => { P.discards = []; P.flowers = []; P.melds = []; });
+  g.wall = g.wall.concat(new Array(40).fill({ id: -99, c: 'm1' })); // 不是海底
+  const codes = winningHand(5);
+  const tiles = sortTiles(T(codes));
+  const win = tiles[rnd(tiles.length)];
+  const tsumo = Math.random() < 0.5;
+  const P = g.seats[0];
+  P.hand = tsumo ? tiles : tiles.filter(t => t !== win);
+  const sc = scoreWin(g, 0, { tsumo, tile: win, from: tsumo ? null : 2 });
+  return { sc, tiles, win, tsumo, dealerMe };
 }
 
 const LESSONS = [
@@ -154,6 +175,35 @@ const LESSONS = [
     },
   },
   {
+    title: '算台數（臺灣十六張）',
+    intro: `<p>胡牌後要算「<b>台</b>」，台數越多贏越多。本遊戲：<b>底 100 ＋ 每台 50</b>；放槍的人付，自摸三家都付。</p>
+      <table class="deltas"><tr><th>常見台</th><th>台數</th><th>說明</th></tr>
+      <tr><td>莊家</td><td>1</td><td>胡的人是莊家，或放槍的是莊家</td></tr>
+      <tr><td>門清／自摸／門清自摸</td><td>1／1／3</td><td>沒吃碰叫門清；自己摸到叫自摸；兩個都有算 3 台</td></tr>
+      <tr><td>三元牌、門風、圈風刻子</td><td>各 1</td><td>中發白，或自己的風、這一圈的風湊成刻子</td></tr>
+      <tr><td>平胡</td><td>2</td><td>全部順子、沒字牌、沒花、胡別人打的、不是單聽</td></tr>
+      <tr><td>碰碰胡</td><td>4</td><td>全部刻子</td></tr>
+      <tr><td>三暗刻／四暗刻</td><td>2／5</td><td>沒碰、自己摸成的刻子</td></tr>
+      <tr><td>混一色／清一色</td><td>4／8</td><td>一種花色加字牌／只有一種花色</td></tr>
+      <tr><td>獨聽</td><td>1</td><td>只聽一張</td></tr></table>`,
+    count: 3,
+    make() {
+      let q;
+      for (let k = 0; k < 30; k++) { q = taiwanQuestion(); if (q.sc) break; }
+      const ans = q.sc.units;
+      const opts = new Set([ans]);
+      for (const d of shuffle([1, -1, 2, -2, 3, 4])) { if (opts.size >= 4) break; if (ans + d >= 0) opts.add(ans + d); }
+      const hand = q.tiles.filter(t => t !== q.win).map(t => t.c);
+      return {
+        kind: 'pick',
+        prompt: `你是<b>${q.dealerMe ? '莊家' : '閒家（北風位，東風圈）'}</b>，<b>${q.tsumo ? '自摸' : '胡別人打的牌（放槍的不是莊家）'}</b>。沒吃碰、沒花。這把幾台？
+          <div class="tut-hand">${imgs(hand, 'lg')}<span style="width:14px"></span>${tileImg(q.win.c, false, 'lg')}</div><small class="note">最右邊那張是胡的牌</small>`,
+        options: [...opts].sort((a, b) => a - b).map(n => ({ html: `${n} 台`, ok: n === ans })),
+        explain: `${ans} 台：${q.sc.items.map(([n, v]) => `${n} ${v}`).join('、') || '沒有台（只拿底）'}。${q.tsumo ? `三家各付 ${q.sc.total}` : `放槍的人付 ${q.sc.total}`}。`,
+      };
+    },
+  },
+  {
     title: '各地規則差在哪',
     intro: `<table class="deltas"><tr><th>規則</th><th>手牌</th><th>特色</th></tr>${Object.values(VARIANTS).map(v => `<tr><td>${v.name}</td><td>${v.handSize} 張</td><td><small>${v.blurb}</small></td></tr>`).join('')}</table>
       <p>建議從<b>新手推倒胡</b>開始：能胡就胡，四張紅中是萬能牌。</p>`,
@@ -170,7 +220,7 @@ export function openTutorial({ openModal, toast, startPractice }) {
 
   function menu() {
     const done = new Set(prog.done);
-    openModal(`<div class="tut"><h2>🎓 新手教學</h2><p>七個小單元，每單元幾題小練習，答對才往下。大約 10 分鐘。</p>
+    openModal(`<div class="tut"><h2>🎓 新手教學</h2><p>八個小單元，每單元幾題小練習，答對才往下。大約 12 分鐘。</p>
       <div class="tut-list">${LESSONS.map((l, i) => `<button data-l="${i}" class="${done.has(i) ? 'done' : ''}">${done.has(i) ? '✅' : `${i + 1}.`} ${l.title}</button>`).join('')}</div>
       <p><button class="primary" id="tutGo">${done.size ? (done.size >= LESSONS.length ? '從頭複習' : '繼續') : '開始'}</button> <button id="tutPractice">🀄 直接開一局練習（推倒胡＋教練提示）</button></p></div>`);
     document.querySelectorAll('.tut-list button').forEach(b => { b.onclick = () => start(+b.dataset.l); });
