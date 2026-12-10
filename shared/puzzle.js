@@ -67,13 +67,17 @@ function makeHand(rng, rules) {
   return out;
 }
 
-export function dailyPuzzles(dateStr, count = 5) {
+export function practicePuzzle(key, big = false) {
+  return dailyPuzzles(key, 1, big)[0];
+}
+
+export function dailyPuzzles(dateStr, count = 5, forceBig = null) {
   const rng = makeRng(dateSeed(dateStr) || 1);
   const list = [];
   let guard = 0;
   while (list.length < count && guard++ < 4000) {
     // 前三題 13 張（日式），後兩題 16 張（台式）
-    const big = list.length >= 3;
+    const big = forceBig != null ? forceBig : list.length >= 3;
     const rules = { setsNeeded: big ? 5 : 4, sevenPairs: !big, kokushi: false, honors: true, wildCodes: [] };
     const codes = makeHand(rng, rules);
     if (codes.length !== rules.setsNeeded * 3 + 2) continue;
@@ -155,12 +159,12 @@ function completeHand(rng, sets, honors = true) {
   return { codes: out, pool };
 }
 
-export function advancedPuzzles(dateStr, count = 5) {
+export function advancedPuzzles(dateStr, count = 5, only = null) {
   const rng = makeRng(dateSeed('adv:' + dateStr) || 7);
   const list = [];
   let guard = 0;
   while (list.length < count && guard++ < 3000) {
-    const variant = ['riichi', 'riichi', 'hongkong', 'guobiao', 'taiwan'][list.length] || 'riichi';
+    const variant = only || ['riichi', 'riichi', 'hongkong', 'guobiao', 'taiwan'][list.length] || 'riichi';
     let melds = [];
     let codes;
     if (variant === 'riichi') {

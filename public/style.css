@@ -245,3 +245,5 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 .update-bar button { margin-left: 8px; padding: 3px 10px; }
 .rv td { vertical-align: middle; } .rv tr.miss td { background: rgba(239, 83, 80, .12); } .rv-hand .timg.sm { height: 20px; margin: 0; } .rv .timg { height: 30px; }
 @media (max-width: 720px) { .rv-hand .timg.sm { height: 14px; } }
+.rv-row { cursor: pointer; } .rv-row:hover td { background: rgba(255,255,255,.05); } .rv-detail td { background: #1a130d; font-size: 13px; }
+.rv-alt { padding: 2px 0; } .rv-alt.best { color: #a5d6a7; } .rv-alt.mine { color: #ffe082; } .rv-alt .timg.sm { height: 18px; }

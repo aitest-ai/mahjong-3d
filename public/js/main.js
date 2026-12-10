@@ -10,6 +10,7 @@ import { hostRoom, joinRoom } from './p2p.js';
 import { recordHand, recordGame, recordEfficiency, statsHTML, resetStats, exportStats, importStats } from './stats.js';
 import { openDaily, dailyGameOpts, recordDailyGame, dailyShareAfterGame } from './daily.js';
 import { openTutorial, tutorialDone, tutorialStarted } from './tutorial.js';
+import { openPractice } from './practice.js';
 import { load as loadStats } from './stats.js';
 
 // 有 Node 伺服器就用 WebSocket；靜態網站（GitHub Pages）改用點對點
@@ -98,6 +99,7 @@ function initLobby() {
   };
   $('#btnWatchBots').onclick = () => startSolo(true);
   $('#btnStats').onclick = showStats;
+  $('#btnPractice').onclick = () => openPractice({ openModal });
   const practice = () => { closeModal(); startSolo(false, { variant: 'pushdown', difficulty: 'easy', hands: 1, botTrait: 'mix', fun: { coach: true, skills: false, wheel: false, speed: false } }); };
   $('#btnTutorial').onclick = () => openTutorial({ openModal, toast, startPractice: practice });
   if (tutorialDone()) $('#btnTutorial').textContent = '🎓 新手教學（已完成，可複習）';
@@ -242,15 +244,24 @@ function reviewHTML(handNo) {
   let h = `<h2>📋 牌效率檢討　<small>第 ${handNo} 局</small></h2>
     <p>牌效率分數：<b>${Math.round(avg * 100)}</b> 分　${Object.keys(VERDICT).map(k => `${VERDICT[k].icon}${VERDICT[k].name} ${cnt(k)}`).join('　')}</p>
     <p class="note">只看牌效率（向聽數、看得到的牌算進去後的進張），不考慮役、番、台數和防守，所以「失誤」有時是故意做大牌或打安全牌。</p>
+    <p class="note">點任一列可以看詳細：每種打法等哪些牌。</p>
     <table class="deltas dtable rv"><tr><th>#</th><th>當時手牌</th><th>你打</th><th>建議</th><th>評語</th></tr>`;
   list.forEach((r, i) => {
     const shTxt = x => (x.sh === 0 ? '聽牌' : `${x.sh} 向聽`);
-    h += `<tr class="${r.verdict === 'miss' ? 'miss' : ''}"><td>${i + 1}</td><td class="rv-hand">${r.hand.map(c => tileImg(c, false, 'sm')).join('')}${r.melds.length ? `<small>　副露 ${r.melds.length} 組</small>` : ''}</td>
+    const det = (r.alts || []).concat(r.alts?.some(a => a.c === r.pick) ? [] : [r.mine]).map(a => `<div class="rv-alt ${a.c === r.pick ? 'mine' : ''} ${a.c === r.best.c ? 'best' : ''}">打 ${tileImg(a.c, false, 'sm')} → ${shTxt(a)}，進張 ${a.uke} 張：${a.accept.map(c => tileImg(c, false, 'sm')).join('') || '—'}${a.c === r.pick ? '　<b>← 你</b>' : a.c === r.best.c ? '　<b>← 建議</b>' : ''}</div>`).join('');
+    h += `<tr class="rv-row ${r.verdict === 'miss' ? 'miss' : ''}" data-i="${i}"><td>${i + 1}</td><td class="rv-hand">${r.hand.map(c => tileImg(c, false, 'sm')).join('')}${r.melds.length ? `<small>　副露 ${r.melds.length} 組</small>` : ''}</td>
       <td>${tileImg(r.pick)}<br><small>${shTxt(r.mine)}・${r.mine.uke} 張</small></td>
       <td>${r.verdict === 'best' ? '—' : `${tileImg(r.best.c)}<br><small>${shTxt(r.best)}・${r.best.uke} 張</small>`}</td>
-      <td>${VERDICT[r.verdict].icon} ${VERDICT[r.verdict].name}</td></tr>`;
+      <td>${VERDICT[r.verdict].icon} ${VERDICT[r.verdict].name} <small>▾</small></td></tr>
+      <tr class="rv-detail hidden" data-d="${i}"><td colspan="5">${det}</td></tr>`;
   });
   return h + '</table>';
+}
+
+function openReview(handNo, backLabel, back) {
+  openModal(reviewHTML(handNo) + `<p><button class="primary" id="btnRvBack">${backLabel}</button></p>`);
+  $('#btnRvBack').onclick = back;
+  document.querySelectorAll('.rv-row').forEach(tr => { tr.onclick = () => document.querySelector(`.rv-detail[data-d="${tr.dataset.i}"]`).classList.toggle('hidden'); });
 }
 
 function act(a) {
@@ -684,10 +695,7 @@ function showResult(v) {
   const b = $('#btnNext'); if (b) b.onclick = () => { act({ type: 'next' }); b.disabled = true; b.textContent = '等其他人…'; };
   const rb = $('#btnReplay'); if (rb) rb.onclick = () => send({ t: 'replay' });
   const rvb = $('#btnReview');
-  if (rvb) rvb.onclick = () => {
-    openModal(reviewHTML(v.handNo) + '<p><button class="primary" id="btnBackRes">← 回結算</button></p>');
-    $('#btnBackRes').onclick = () => { S.resultShownFor = 0; showResult(S.view); };
-  };
+  if (rvb) rvb.onclick = () => openReview(v.handNo, '← 回結算', () => { S.resultShownFor = 0; showResult(S.view); });
   S.lastHandNo = v.handNo;
 }
 
@@ -749,7 +757,7 @@ function showGameOver(final) {
   $('#btnBack').onclick = () => { closeModal(); quit(); };
   $('#btnLastReplay').onclick = () => { RP.afterGameOver = final; send({ t: 'replay' }); };
   const lr = $('#btnLastReview');
-  if (lr) lr.onclick = () => { openModal(reviewHTML(S.lastHandNo) + '<p><button class="primary" id="btnBackOver">← 回最終排名</button></p>'); $('#btnBackOver').onclick = () => showGameOver(final); };
+  if (lr) lr.onclick = () => openReview(S.lastHandNo, '← 回最終排名', () => showGameOver(final));
 }
 
 // ================= 回放 =================
