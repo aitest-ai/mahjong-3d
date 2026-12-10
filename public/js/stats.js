@@ -116,7 +116,8 @@ export function importStats(text) {
   if (data?.app !== 'mahjong-3d' || !st || typeof st !== 'object') throw new Error('這不是雀神大亂鬥的戰績備份檔');
   const num = x => (Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
   const clean = { ...blank() };
-  for (const k of ['hands', 'wins', 'tsumo', 'dealIn', 'draws', 'games', 'streak', 'bestStreak', 'noDealInGames']) clean[k] = num(st[k]);
+  for (const k of ['hands', 'wins', 'tsumo', 'dealIn', 'draws', 'games', 'streak', 'bestStreak', 'noDealInGames', 'effN']) clean[k] = num(st[k]);
+  clean.effSum = Number.isFinite(st.effSum) && st.effSum >= 0 ? st.effSum : 0;
   clean.net = Number.isFinite(st.net) ? Math.round(st.net) : 0;
   clean.place = Array.isArray(st.place) && st.place.length === 4 ? st.place.map(num) : [0, 0, 0, 0];
   for (const [k, v] of Object.entries(st.byVariant || {})) {
@@ -135,6 +136,14 @@ export function importStats(text) {
   return clean;
 }
 
+// 牌效率：累計每次打牌的分數（0～1）
+export function recordEfficiency(sum, n) {
+  const s = load();
+  s.effSum = (s.effSum || 0) + sum;
+  s.effN = (s.effN || 0) + n;
+  save(s);
+}
+
 export function resetStats() { try { localStorage.removeItem(KEY); } catch { /* 忽略 */ } }
 
 const pct = (a, b) => (b ? (a / b * 100).toFixed(1) + '%' : '—');
@@ -149,7 +158,7 @@ export function statsHTML() {
     <div><b>${s.games}</b><span>場</span></div><div><b>${s.hands}</b><span>局</span></div>
     <div><b>${pct(s.wins, s.hands)}</b><span>胡牌率</span></div><div><b>${pct(s.dealIn, s.hands)}</b><span>放槍率</span></div>
     <div><b>${pct(s.tsumo, s.wins)}</b><span>自摸比例</span></div><div><b>${avgPlace(s.place)}</b><span>平均名次</span></div>
-    <div><b>${s.bestStreak}</b><span>最長連胡</span></div><div><b class="${s.net >= 0 ? 'pos' : 'neg'}">${s.net >= 0 ? '+' : ''}${s.net.toLocaleString()}</b><span>累計輸贏</span></div>
+    <div><b>${s.bestStreak}</b><span>最長連胡</span></div><div><b>${s.effN ? Math.round(s.effSum / s.effN * 100) : '—'}</b><span>平均牌效率</span></div><div><b class="${s.net >= 0 ? 'pos' : 'neg'}">${s.net >= 0 ? '+' : ''}${s.net.toLocaleString()}</b><span>累計輸贏</span></div>
   </div>`;
   h += `<p>名次分布：${s.place.map((n, i) => `${medal[i]} ${n}`).join('　')}</p>`;
   h += `<h3>各規則</h3><table class="deltas"><tr><th>規則</th><th>場</th><th>局</th><th>胡牌率</th><th>放槍率</th><th>平均名次</th><th>輸贏</th></tr>`;

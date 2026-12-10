@@ -1,12 +1,13 @@
 import { TableScene } from './scene.js';
 import { tileImg } from './textures.js';
 import { sfx, say, audio } from './audio.js';
-import { VARIANTS, FUN_MODES, WHEEL_EVENTS, SKILLS } from '../shared/variants.js';
+import { VARIANTS, FUN_MODES, WHEEL_EVENTS, SKILLS, buildRules } from '../shared/variants.js';
+import { evaluateDiscards, grade, VERDICT } from '../shared/review.js';
 import { tileName, idx, sortTiles } from '../shared/tiles.js';
 import { Room } from '../shared/room.js';
 import { TRAITS } from '../shared/ai.js';
 import { hostRoom, joinRoom } from './p2p.js';
-import { recordHand, recordGame, statsHTML, resetStats, exportStats, importStats } from './stats.js';
+import { recordHand, recordGame, recordEfficiency, statsHTML, resetStats, exportStats, importStats } from './stats.js';
 import { openDaily, dailyGameOpts, recordDailyGame, dailyShareAfterGame } from './daily.js';
 import { openTutorial, tutorialDone, tutorialStarted } from './tutorial.js';
 import { load as loadStats } from './stats.js';
@@ -48,6 +49,7 @@ const S = {
   deadline: 0,
   resultShownFor: 0,
   recorded: new Set(),
+  review: {},
   spectator: false,
   watchBots: false,
 };
@@ -208,7 +210,51 @@ function netSend(m, quiet) {
   if (S.ws.readyState === 0) netQueue.push(m); else S.ws.send(JSON.stringify(m));
 }
 function send(m) { if (S.mode === 'local') S.room.handle('me', m); else if (S.mode === 'p2p') S.p2p?.send(m); else netSend(m); }
-function act(a) { S.selected = null; S.riichiMode = false; S.skillMode = null; S.multiSel.clear(); scene.selected = null; scene.multiSel.clear(); scene.hintId = null; send({ t: 'act', action: a }); }
+// ---- 牌效率檢討：打牌當下評分 ----
+function reviewDiscard(a) {
+  const v = S.view;
+  if (!v || v.spectator || v.phase !== 'turn' || v.turn !== v.seat) return;
+  const P = v.seats[v.seat];
+  const type = a.type;
+  const legal = (v.actions || []).filter(x => x.type === type);
+  if (legal.length <= 1) return; // 立直後只能摸打，不評
+  try {
+    const base = buildRules(v.variant, { minFan: v.minFan });
+    const rules = { ...base, wildCodes: v.wildCodes || [] };
+    const codes = legal.map(x => P.hand.find(t => t.id === x.id)?.c).filter(Boolean);
+    const pick = P.hand.find(t => t.id === a.id)?.c;
+    const list = evaluateDiscards(P.hand, P.melds.length, rules, visibleCount(v), codes);
+    if (!pick || !list.length) return;
+    const g = grade(pick, list);
+    (S.review[v.handNo] ||= []).push({ hand: P.hand.map(t => t.c), melds: P.melds.map(m => m.tiles.map(t => t.c)), pick, best: g.best, mine: g.mine, ratio: g.ratio, verdict: g.verdict, alts: list.slice(0, 4) });
+    if (g.verdict === 'miss' && store.get('mj.liveTips', true) && !S.daily) {
+      const why = g.mine.sh > g.best.sh ? `會退一步（打完還差 ${g.mine.sh} 步聽牌）` : `進張 ${g.mine.uke} 張，打 ${tileImg(g.best.c, false, 'sm')} 有 ${g.best.uke} 張`;
+      setTimeout(() => toast(`💡 剛才打 ${tileImg(pick, false, 'sm')} ${why}`, 3800), 300);
+    }
+  } catch (e) { console.warn('review', e); }
+}
+
+function reviewHTML(handNo) {
+  const list = S.review[handNo] || [];
+  if (!list.length) return '<p>這局沒有可以檢討的打牌（例如立直後只能摸打）。</p>';
+  const avg = list.reduce((x, r) => x + r.ratio, 0) / list.length;
+  const cnt = k => list.filter(r => r.verdict === k).length;
+  let h = `<h2>📋 牌效率檢討　<small>第 ${handNo} 局</small></h2>
+    <p>牌效率分數：<b>${Math.round(avg * 100)}</b> 分　${Object.keys(VERDICT).map(k => `${VERDICT[k].icon}${VERDICT[k].name} ${cnt(k)}`).join('　')}</p>
+    <p class="note">只看牌效率（向聽數、看得到的牌算進去後的進張），不考慮役、番、台數和防守，所以「失誤」有時是故意做大牌或打安全牌。</p>
+    <table class="deltas dtable rv"><tr><th>#</th><th>當時手牌</th><th>你打</th><th>建議</th><th>評語</th></tr>`;
+  list.forEach((r, i) => {
+    const shTxt = x => (x.sh === 0 ? '聽牌' : `${x.sh} 向聽`);
+    h += `<tr class="${r.verdict === 'miss' ? 'miss' : ''}"><td>${i + 1}</td><td class="rv-hand">${r.hand.map(c => tileImg(c, false, 'sm')).join('')}${r.melds.length ? `<small>　副露 ${r.melds.length} 組</small>` : ''}</td>
+      <td>${tileImg(r.pick)}<br><small>${shTxt(r.mine)}・${r.mine.uke} 張</small></td>
+      <td>${r.verdict === 'best' ? '—' : `${tileImg(r.best.c)}<br><small>${shTxt(r.best)}・${r.best.uke} 張</small>`}</td>
+      <td>${VERDICT[r.verdict].icon} ${VERDICT[r.verdict].name}</td></tr>`;
+  });
+  return h + '</table>';
+}
+
+function act(a) {
+  if (a.type === 'discard' || a.type === 'riichi') reviewDiscard(a); S.selected = null; S.riichiMode = false; S.skillMode = null; S.multiSel.clear(); scene.selected = null; scene.multiSel.clear(); scene.hintId = null; send({ t: 'act', action: a }); }
 
 // ================= 收訊息 =================
 function onMsg(m) {
@@ -516,7 +562,7 @@ function handleEvents(events, v, prev) {
     switch (e.type) {
       case 'handStart':
         S.resultShownFor = 0;
-        if (e.handNo === 1 || !S.gameKey) S.gameKey = `${Date.now()}`;
+        if (e.handNo === 1 || !S.gameKey) { S.gameKey = `${Date.now()}`; S.review = {}; }
         banner(`第 ${e.handNo} 局`);
         if (e.event) setTimeout(() => spinWheel(e.event), 900);
         break;
@@ -552,6 +598,8 @@ function handleEvents(events, v, prev) {
         if (!v.spectator && !S.recorded.has(key)) {
           S.recorded.add(key);
           achToast(recordHand({ variant: v.variant, seat: v.seat, results: e.results, deltas: e.deltas, draw: e.draw, gameKey: S.gameKey }));
+          const rv = S.review[v.handNo] || [];
+          if (rv.length) recordEfficiency(rv.reduce((x, r) => x + r.ratio, 0), rv.length);
         }
         break;
       }
@@ -628,10 +676,15 @@ function showResult(v) {
     return `<tr><td>${nm(s)}${s === v.seat ? '（你）' : ''}</td><td class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</td><td>${v.points[s].toLocaleString()}</td></tr>`;
   }).join('')}</table>`;
   const ready = !(v.actions || []).some(a => a.type === 'next');
-  html += v.over ? '<p>比賽結束，結算中…</p>' : `<button class="primary big" id="btnNext" ${ready ? 'disabled' : ''}>${ready ? '等其他人…' : '下一局 ▶'}</button> <button class="big" id="btnReplay">🎬 回放這一局</button>`;
+  html += v.over ? '<p>比賽結束，結算中…</p>' : `<button class="primary big" id="btnNext" ${ready ? 'disabled' : ''}>${ready ? '等其他人…' : '下一局 ▶'}</button> <button class="big" id="btnReplay">🎬 回放這一局</button>${S.review[v.handNo]?.length ? ' <button class="big" id="btnReview">📋 牌效率檢討</button>' : ''}`;
   openModal(html, true);
   const b = $('#btnNext'); if (b) b.onclick = () => { act({ type: 'next' }); b.disabled = true; b.textContent = '等其他人…'; };
   const rb = $('#btnReplay'); if (rb) rb.onclick = () => send({ t: 'replay' });
+  const rvb = $('#btnReview');
+  if (rvb) rvb.onclick = () => {
+    openModal(reviewHTML(v.handNo) + '<p><button class="primary" id="btnBackRes">← 回結算</button></p>');
+    $('#btnBackRes').onclick = () => { S.resultShownFor = 0; showResult(S.view); };
+  };
   if (v.over) setTimeout(() => act({ type: 'next' }), 1200);
 }
 
@@ -874,12 +927,14 @@ function showHowTo() {
     <li>連線：按「開連線房間」拿到 4 碼房號，朋友輸入房號或打開連結就能加入，空位自動補電腦。斷線會先由電腦代打，重新整理頁面就會回到座位。</li>
   </ul><p><label><input type="checkbox" id="optOne" ${store.get('mj.oneClick', false) ? 'checked' : ''}> 點一下就出牌（不用點兩次）</label></p>
   <p><label><input type="checkbox" id="optAnn" ${store.get('mj.announce', false) ? 'checked' : ''}> 語音念出每張打出的牌</label></p>
+  <p><label><input type="checkbox" id="optTips" ${store.get('mj.liveTips', true) ? 'checked' : ''}> 打出牌效率明顯較差的牌時，馬上提醒（每日牌局不提醒）</label></p>
   <p><label>畫質 <select id="optQuality"><option value="auto">自動（沒有顯示卡時降低）</option><option value="high">高（陰影、抗鋸齒）</option><option value="low">低（電腦較慢時用）</option></select></label>
   <br><small class="note">目前：${scene.qualityInfo.low ? '低畫質' : '高畫質'}（${esc(scene.qualityInfo.renderer || '')}）。更改後重新整理頁面生效。</small></p>`);
   $('#optQuality').value = store.get('mj.qualityPref', 'auto');
   $('#optQuality').onchange = e => { store.set('mj.qualityPref', e.target.value); try { localStorage.setItem('mj.quality', e.target.value); } catch { /* 忽略 */ } toast('重新整理頁面後生效'); };
   $('#optOne').onchange = e => store.set('mj.oneClick', e.target.checked);
   $('#optAnn').onchange = e => store.set('mj.announce', e.target.checked);
+  $('#optTips').onchange = e => store.set('mj.liveTips', e.target.checked);
 }
 
 function toast(html, ms = 2400) {

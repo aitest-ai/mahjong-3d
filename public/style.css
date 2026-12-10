@@ -243,3 +243,5 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 @media (max-width: 720px) { .tut-hand .timg.lg, .tut-opts.wide .tut-opt .timg.lg { height: 32px; } .tut-opt .timg.lg { height: 40px; } }
 .update-bar { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 50; background: #1b5e20; border: 1px solid #a5d6a7; border-radius: 12px; padding: 6px 12px; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
 .update-bar button { margin-left: 8px; padding: 3px 10px; }
+.rv td { vertical-align: middle; } .rv tr.miss td { background: rgba(239, 83, 80, .12); } .rv-hand .timg.sm { height: 20px; margin: 0; } .rv .timg { height: 30px; }
+@media (max-width: 720px) { .rv-hand .timg.sm { height: 14px; } }
