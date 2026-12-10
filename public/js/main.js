@@ -5,7 +5,7 @@ import { VARIANTS, FUN_MODES, WHEEL_EVENTS, SKILLS } from '../shared/variants.js
 import { tileName, idx, sortTiles } from '../shared/tiles.js';
 import { Room } from '../shared/room.js';
 import { hostRoom, joinRoom } from './p2p.js';
-import { recordHand, recordGame, statsHTML, resetStats } from './stats.js';
+import { recordHand, recordGame, statsHTML, resetStats, exportStats, importStats } from './stats.js';
 
 // 有 Node 伺服器就用 WebSocket；靜態網站（GitHub Pages）改用點對點
 let HAS_SERVER = false;
@@ -116,7 +116,7 @@ function gatherOpts() {
   return {
     variant: S.variant, hands: +$('#optHands').value, difficulty: $('#optDiff').value,
     minFan: +$('#optMinFan').value, gbMinFan: +$('#optGbMin').value, fun: { ...S.fun },
-    spectatorHands: $('#optSpectHands').checked,
+    spectatorHands: $('#optSpectHands').checked, spectatorDelay: +$('#optSpectDelay').value,
   };
 }
 
@@ -285,7 +285,7 @@ function renderSpect(v) {
   bar.classList.toggle('hidden', !v.spectator);
   if (!v.spectator) return;
   const who = [0, 1, 2, 3].map(s => `<button data-f="${s}" class="${s === v.seat ? 'on' : ''}">${v.names[s]?.avatar || ''} ${esc(v.names[s]?.name || '')}</button>`).join('');
-  bar.innerHTML = `<span>👀 ${S.watchBots ? '看電腦對打' : '觀戰中'}${v.spectatorHands ? '（手牌全開）' : '（看不到手牌）'}${v.spectatorCount > 1 ? `・${v.spectatorCount} 人在看` : ''}｜跟隨：</span>${who}<button data-f="quit">離開</button>`;
+  bar.innerHTML = `<span>👀 ${S.watchBots ? '看電腦對打' : '觀戰中'}${v.spectatorHands ? '（手牌全開）' : '（看不到手牌）'}${v.spectatorDelay ? `・延遲 ${v.spectatorDelay} 秒` : ''}${v.spectatorCount > 1 ? `・${v.spectatorCount} 人在看` : ''}｜跟隨：</span>${who}<button data-f="quit">離開</button>`;
   bar.onclick = e => {
     const f = e.target.closest('button')?.dataset.f; if (f == null) return;
     if (f === 'quit') { quit(); return; }
@@ -631,7 +631,29 @@ function achToast(list) {
 function showStats() {
   openModal(statsHTML());
   const b = $('#btnResetStats');
-  if (b) b.onclick = () => { if (confirm('確定清除這台裝置上的所有戰績和成就？清除後無法復原。')) { resetStats(); showStats(); } };
+  if (b) b.onclick = () => { if (confirm('確定清除這台裝置上的所有戰績和成就？清除後無法復原（建議先匯出備份）。')) { resetStats(); showStats(); } };
+  const ex = $('#btnExportStats');
+  if (ex) ex.onclick = () => {
+    const url = URL.createObjectURL(new Blob([exportStats()], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `雀神戰績-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('已下載戰績備份檔');
+  };
+  const im = $('#btnImportStats'), file = $('#importFile');
+  if (im) im.onclick = () => file.click();
+  if (file) file.onchange = async () => {
+    const f = file.files[0]; if (!f) return;
+    if (f.size > 1_000_000) return toast('檔案太大，不像戰績備份');
+    try {
+      const text = await f.text();
+      if (!confirm('匯入會取代這台裝置目前的戰績和成就，確定嗎？')) return;
+      importStats(text);
+      toast('匯入完成');
+      showStats();
+    } catch (e) { toast(e.message); }
+  };
 }
 
 function showGameOver(final) {
@@ -829,7 +851,11 @@ function showHowTo() {
     <li><b>點別人的頭像</b>可以丟番茄、送玫瑰。左下 💬 可以聊天。</li>
     <li>連線：按「開連線房間」拿到 4 碼房號，朋友輸入房號或打開連結就能加入，空位自動補電腦。斷線會先由電腦代打，重新整理頁面就會回到座位。</li>
   </ul><p><label><input type="checkbox" id="optOne" ${store.get('mj.oneClick', false) ? 'checked' : ''}> 點一下就出牌（不用點兩次）</label></p>
-  <p><label><input type="checkbox" id="optAnn" ${store.get('mj.announce', false) ? 'checked' : ''}> 語音念出每張打出的牌</label></p>`);
+  <p><label><input type="checkbox" id="optAnn" ${store.get('mj.announce', false) ? 'checked' : ''}> 語音念出每張打出的牌</label></p>
+  <p><label>畫質 <select id="optQuality"><option value="auto">自動（沒有顯示卡時降低）</option><option value="high">高（陰影、抗鋸齒）</option><option value="low">低（電腦較慢時用）</option></select></label>
+  <br><small class="note">目前：${scene.qualityInfo.low ? '低畫質' : '高畫質'}（${esc(scene.qualityInfo.renderer || '')}）。更改後重新整理頁面生效。</small></p>`);
+  $('#optQuality').value = store.get('mj.qualityPref', 'auto');
+  $('#optQuality').onchange = e => { store.set('mj.qualityPref', e.target.value); try { localStorage.setItem('mj.quality', e.target.value); } catch { /* 忽略 */ } toast('重新整理頁面後生效'); };
   $('#optOne').onchange = e => store.set('mj.oneClick', e.target.checked);
   $('#optAnn').onchange = e => store.set('mj.announce', e.target.checked);
 }

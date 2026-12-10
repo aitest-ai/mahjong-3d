@@ -5,15 +5,31 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { drawFace } from './textures.js';
 
 const TW = 1, TH = 1.4, TD = 0.78;
+// 沒有顯示卡（軟體算圖）時自動降畫質
+function detectSoftware() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    if (!gl) return { soft: true, name: 'no-webgl' };
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return { soft: /swiftshader|llvmpipe|software|basic render/i.test(name), name };
+  } catch { return { soft: false, name: '?' }; }
+}
+
 const BACK_COLORS = { taiwan: 0x1f7a4d, riichi: 0xe0a526, fuzhou: 0x2a62b8, sichuan: 0x2f8f5b, hongkong: 0xc0392b, pushdown: 0x7b3fa0 };
 
 export class TableScene {
   constructor(canvas, handlers = {}) {
     this.h = handlers;
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
+    let pref = 'auto';
+    try { pref = localStorage.getItem('mj.quality') || 'auto'; } catch { /* 忽略 */ }
+    const det = detectSoftware();
+    this.low = pref === 'low' || (pref === 'auto' && det.soft);
+    this.qualityInfo = { pref, low: this.low, renderer: det.name };
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.low });
+    this.renderer.setPixelRatio(this.low ? 1 : Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = !this.low;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -27,6 +43,9 @@ export class TableScene {
     this.controls.minDistance = 12;
     this.controls.maxDistance = 55;
     this.controls.enablePan = false;
+    // 只在畫面有變化時才重畫（省電，也讓沒有顯示卡的電腦不卡）
+    this.dirty = true;
+    this.controls.addEventListener('change', () => { this.dirty = true; });
     this.tiles = new Map();
     this.hover = null;
     this.selected = null;
@@ -50,7 +69,7 @@ export class TableScene {
     S.add(new THREE.HemisphereLight(0xfff4e0, 0x3a2a1a, 0.9));
     const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(8, 30, 14);
-    sun.castShadow = true;
+    sun.castShadow = !this.low;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 70 });
     sun.shadow.bias = -0.0005;
@@ -183,6 +202,7 @@ export class TableScene {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    this.dirty = true;
     const prev = this.camera.aspect;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -250,6 +270,7 @@ export class TableScene {
 
   // ======== 主要：依畫面資料重排 ========
   update(view, ui = {}) {
+    this.dirty = true;
     this.view = view;
     this.ui = ui;
     this.setVariant(view.variant);
@@ -447,6 +468,7 @@ export class TableScene {
 
   // ======== 特效 ========
   confetti(n = 220) {
+    if (this.low) n = Math.min(n, 50);
     const geo = new THREE.PlaneGeometry(0.25, 0.4);
     const cols = [0xff5252, 0xffd740, 0x69f0ae, 0x40c4ff, 0xe040fb, 0xffffff];
     for (let i = 0; i < n; i++) {
@@ -470,9 +492,12 @@ export class TableScene {
     this.clock.update();
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const now = performance.now();
+    let active = this.dirty;
+    this.dirty = false;
     for (const o of this.tiles.values()) {
       const a = o.anim;
       if (a) {
+        active = true;
         let k = Math.min(1, (now - a.t0) / a.dur);
         const e = 1 - Math.pow(1 - k, 3);
         o.grp.position.lerpVectors(a.p0, a.p1, e);
@@ -480,13 +505,18 @@ export class TableScene {
         o.grp.quaternion.slerpQuaternions(a.q0, a.q1, e);
         o.grp.scale.setScalar(a.s0 + (a.s1 - a.s0) * e);
         if (k >= 1) o.anim = null;
-      } else if (o.spin) {
+      } else if (o.spin && !this.low) {
         o.grp.rotation.y += dt * 1.2;
+        active = true;
       }
+      if (o.anim) active = true;
     }
     if (this.marker.visible && this.markerPos) {
-      this.marker.position.set(this.markerPos.x, 1.6 + Math.sin(now / 200) * 0.2, this.markerPos.z);
+      const y = this.low ? 1.7 : 1.6 + Math.sin(now / 200) * 0.2;
+      if (!this.low || this.marker.position.x !== this.markerPos.x || this.marker.position.z !== this.markerPos.z || this.marker.position.y !== y) active = true;
+      this.marker.position.set(this.markerPos.x, y, this.markerPos.z);
     }
+    if (this.particles.length) active = true;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const m = this.particles[i], u = m.userData;
       m.position.addScaledVector(u.v, dt);
@@ -494,7 +524,9 @@ export class TableScene {
       u.life -= dt;
       if (u.life <= 0 || m.position.y < -1) { this.scene.remove(m); m.material.dispose(); this.particles.splice(i, 1); }
     }
-    this.controls.update();
+    if (this.controls.update()) active = true;
+    if (this.shake > 0.001) active = true;
+    if (!active) return;
     if (this.shake > 0.001) {
       const off = new THREE.Vector3((Math.random() - .5) * this.shake, (Math.random() - .5) * this.shake, (Math.random() - .5) * this.shake);
       this.camera.position.add(off);

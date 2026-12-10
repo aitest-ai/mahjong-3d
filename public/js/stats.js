@@ -104,6 +104,37 @@ export function recordGame({ variant, seat, final, gameKey, players }) {
   return out;
 }
 
+// 備份：匯出成 JSON 檔、在別台裝置匯入
+export function exportStats() {
+  return JSON.stringify({ app: 'mahjong-3d', version: 1, exportedAt: new Date().toISOString(), stats: load() }, null, 1);
+}
+
+export function importStats(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('檔案不是有效的 JSON'); }
+  const st = data?.stats;
+  if (data?.app !== 'mahjong-3d' || !st || typeof st !== 'object') throw new Error('這不是雀神大亂鬥的戰績備份檔');
+  const num = x => (Number.isFinite(x) && x >= 0 ? Math.floor(x) : 0);
+  const clean = { ...blank() };
+  for (const k of ['hands', 'wins', 'tsumo', 'dealIn', 'draws', 'games', 'streak', 'bestStreak', 'noDealInGames']) clean[k] = num(st[k]);
+  clean.net = Number.isFinite(st.net) ? Math.round(st.net) : 0;
+  clean.place = Array.isArray(st.place) && st.place.length === 4 ? st.place.map(num) : [0, 0, 0, 0];
+  for (const [k, v] of Object.entries(st.byVariant || {})) {
+    if (!VARIANTS[k] || typeof v !== 'object') continue;
+    clean.byVariant[k] = { hands: num(v.hands), wins: num(v.wins), dealIn: num(v.dealIn), games: num(v.games), net: Number.isFinite(v.net) ? Math.round(v.net) : 0, place: Array.isArray(v.place) && v.place.length === 4 ? v.place.map(num) : [0, 0, 0, 0] };
+  }
+  for (const [k, v] of Object.entries(st.fans || {})) if (typeof k === 'string' && k.length < 20) clean.fans[k] = num(v);
+  for (const [k, b] of Object.entries(st.best || {})) {
+    if (!VARIANTS[k] || typeof b !== 'object') continue;
+    clean.best[k] = { delta: Number.isFinite(b.delta) ? b.delta : 0, label: String(b.label || '').slice(0, 30), items: Array.isArray(b.items) ? b.items.slice(0, 12).map(i => [String(i?.[0] || '').slice(0, 20), num(i?.[1])]) : [], at: num(b.at) };
+  }
+  clean.recent = (Array.isArray(st.recent) ? st.recent : []).slice(0, 15).filter(r => r && VARIANTS[r.variant]).map(r => ({ at: num(r.at), variant: r.variant, place: Math.min(4, Math.max(1, num(r.place) || 1)), points: Number.isFinite(r.points) ? r.points : 0, players: (Array.isArray(r.players) ? r.players : []).slice(0, 3).map(x => String(x).slice(0, 12)) }));
+  for (const a of ACHIEVEMENTS) if (st.ach?.[a.k]) clean.ach[a.k] = num(st.ach[a.k]) || Date.now();
+  clean.winVariants = (Array.isArray(st.winVariants) ? st.winVariants : []).filter(k => VARIANTS[k]);
+  save(clean);
+  return clean;
+}
+
 export function resetStats() { try { localStorage.removeItem(KEY); } catch { /* 忽略 */ } }
 
 const pct = (a, b) => (b ? (a / b * 100).toFixed(1) + '%' : '—');
@@ -113,7 +144,7 @@ export function statsHTML() {
   const s = load();
   const medal = ['🥇', '🥈', '🥉', '4️⃣'];
   let h = `<div class="stats"><h2>📊 我的戰績</h2>`;
-  if (!s.hands) return h + '<p>還沒有紀錄，先去打幾局吧！（紀錄只存在這台裝置的瀏覽器）</p></div>';
+  if (!s.hands) return h + '<p>還沒有紀錄，先去打幾局吧！（紀錄只存在這台裝置的瀏覽器）</p><button id="btnImportStats">⬆️ 從備份匯入</button><input type="file" id="importFile" accept="application/json,.json" hidden></div>';
   h += `<div class="stat-grid">
     <div><b>${s.games}</b><span>場</span></div><div><b>${s.hands}</b><span>局</span></div>
     <div><b>${pct(s.wins, s.hands)}</b><span>胡牌率</span></div><div><b>${pct(s.dealIn, s.hands)}</b><span>放槍率</span></div>
@@ -137,6 +168,6 @@ export function statsHTML() {
     h += `<h3>最近比賽</h3><table class="deltas">${s.recent.map(r => `<tr><td>${new Date(r.at).toLocaleDateString('zh-TW')}</td><td>${esc(VARIANTS[r.variant]?.name || r.variant)}</td><td>${medal[r.place - 1]}</td><td>${r.points.toLocaleString()}</td><td><small>${esc((r.players || []).join('、'))}</small></td></tr>`).join('')}</table>`;
   }
   h += `<h3>成就（${Object.keys(s.ach).length}/${ACHIEVEMENTS.length}）</h3><div class="ach">${ACHIEVEMENTS.map(a => `<div class="${s.ach[a.k] ? 'on' : ''}" title="${esc(a.desc)}"><span>${a.icon}</span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div>`).join('')}</div>`;
-  h += `<p class="note">紀錄只存在這台裝置的這個瀏覽器。觀戰和看電腦對打不計入。</p><button id="btnResetStats">清除我的戰績</button></div>`;
+  h += `<p class="note">紀錄只存在這台裝置的這個瀏覽器。觀戰和看電腦對打不計入。</p><button id="btnExportStats">⬇️ 匯出備份</button> <button id="btnImportStats">⬆️ 匯入備份</button> <button id="btnResetStats">清除我的戰績</button><input type="file" id="importFile" accept="application/json,.json" hidden></div>`;
   return h;
 }

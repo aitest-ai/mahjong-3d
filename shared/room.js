@@ -55,10 +55,19 @@ export class Room {
     const view = this.game.view(all ? v.follow : -1, this.names(), all);
     return { ...view, seat: v.follow, spectator: true, spectatorHands: all, spectatorCount: this.spectators.size };
   }
+  // 看得到手牌又有真人在打時延遲送出，讓場外報牌來不及
+  spectatorDelayMs() {
+    const all = !!this.opts.spectatorHands || !this.humans().length;
+    return all && this.humans().length ? Math.max(0, +this.opts.spectatorDelay || 0) * 1000 : 0;
+  }
   sendSpectatorState(id, events) {
     const v = this.spectators.get(id);
     if (!v?.connected || !this.game) return;
-    this.send(id, { t: 'state', view: this.spectatorView(v), events, timeLeft: this.deadline ? this.deadline - Date.now() : 0 });
+    const view = { ...this.spectatorView(v), spectatorDelay: this.spectatorDelayMs() / 1000 };
+    const msg = { t: 'state', view, events, timeLeft: 0 };
+    const ms = this.spectatorDelayMs();
+    if (ms) setTimeout(() => { if (this.spectators.get(id)?.connected) this.send(id, msg); }, ms);
+    else this.send(id, msg);
   }
 
   addHuman(id, name, avatar) {
