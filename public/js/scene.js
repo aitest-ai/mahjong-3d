@@ -304,8 +304,7 @@ export class TableScene {
         const o = this.tiles.get(t.id) || this.makeTile(t.id);
         this.setCode(o, t.c, t.red);
         let euler, y, z = mine ? 12.4 : 12.6;
-        if (ended || P.done) { euler = new THREE.Euler(-Math.PI / 2, 0, 0); y = TD / 2 * scale; }
-        else if (showFace) { euler = new THREE.Euler(-0.15, 0, 0); y = TH / 2 * scale; }
+        if (ended || P.done || showFace) { euler = new THREE.Euler(-Math.PI / 2, 0, 0); y = TD / 2 * scale; }
         else if (mine) {
           euler = new THREE.Euler(-0.38, 0, 0);
           y = TH / 2 * scale;

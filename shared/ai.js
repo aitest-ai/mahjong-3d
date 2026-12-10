@@ -1,5 +1,6 @@
 // 電腦玩家：向聽數＋進張數，困難難度會防守
-import { shanten } from './hand.js';
+import { shanten, waits } from './hand.js';
+import { scoreWin } from './scoring.js';
 import { idx, codeOf, toCounts, isHonor } from './tiles.js';
 
 function visibleCounts(g, s) {
@@ -65,6 +66,50 @@ function threatsFor(g, s) {
   return [0, 1, 2, 3].filter(o => o !== s && !g.seats[o].done && (g.seats[o].riichi || g.seats[o].melds.length >= (g.rules.setsNeeded >= 5 ? 3 : 3)));
 }
 
+// 有起和門檻的規則（國標 8 番、港式起糊、立直副露後要有役）
+function needsValue(g, s) {
+  const R = g.hr;
+  if (R.key === 'guobiao' || R.key === 'hongkong') return (R.minFan ?? 0) > 0;
+  if (R.key === 'riichi') return g.seats[s].melds.some(m => m.type !== 'ankan');
+  return false;
+}
+
+// 聽牌時，只算「真的能胡（夠番／有役）」的進張
+function validUke(g, s, rest, vis) {
+  const P = g.seats[s];
+  const saved = P.hand;
+  let uke = 0;
+  try {
+    for (const c of waits(rest, g.hr, P.melds.length)) {
+      const left = 4 - vis[idx(c)];
+      if (left <= 0) continue;
+      const t = { id: -7, c };
+      P.hand = rest;
+      let sc = scoreWin(g, s, { tsumo: false, tile: t, from: (s + 1) % 4 });
+      let ok = sc && !sc.belowMin;
+      if (!ok) {
+        P.hand = rest.concat([t]);
+        sc = scoreWin(g, s, { tsumo: true, tile: t });
+        ok = sc && !sc.belowMin;
+        if (ok) uke += left * 0.5; // 只能自摸才夠，算一半
+      } else uke += left;
+    }
+  } finally { P.hand = saved; }
+  return uke;
+}
+
+// 國標／港式：牌偏向某一門時往混一色、清一色做
+function flushSuit(g, s) {
+  if (g.hr.key !== 'guobiao') return null;
+  const P = g.seats[s];
+  const n = { m: 0, p: 0, s: 0 };
+  for (const t of P.hand.concat(P.melds.flatMap(m => m.tiles))) if (n[t.c[0]] != null) n[t.c[0]]++;
+  const best = Object.keys(n).sort((a, b) => n[b] - n[a])[0];
+  const total = n.m + n.p + n.s;
+  const others = total - n[best];
+  return n[best] >= 8 && others <= 4 && P.melds.every(m => m.tiles[0].c[0] === best || m.tiles[0].c[0] === 'z') ? best : null;
+}
+
 export function chooseDiscard(g, s, candidates, difficulty = 'normal') {
   const P = g.seats[s];
   const vis = visibleCounts(g, s);
@@ -78,11 +123,19 @@ export function chooseDiscard(g, s, candidates, difficulty = 'normal') {
     return list[Math.floor(Math.random() * list.length)];
   }
   const threats = difficulty === 'hard' ? threatsFor(g, s) : [];
+  const value = difficulty !== 'easy' && needsValue(g, s);
+  const flush = difficulty !== 'easy' ? flushSuit(g, s) : null;
   let best = null;
   for (const [c, a] of byCode) {
     const rest = P.hand.filter(x => x.id !== a.id);
     const e = evalHand(g, s, rest, P.melds.length, vis);
+    if (value && e.sh === 0) {
+      const vu = validUke(g, s, rest, vis);
+      if (vu > 0) e.uke = vu;
+      else { e.sh = 1; e.uke *= 0.3; } // 聽了也胡不了，當作還差一步
+    }
     let score = -e.sh * 1000 + e.uke * 10 + -tileValue(g, s, c);
+    if (flush && e.sh >= 1) score += c[0] !== flush && c[0] !== 'z' ? 40 : 0;
     if (threats.length && e.sh >= 1) score -= dangerOf(g, s, c, threats) * (e.sh >= 2 ? 400 : 60);
     if (!best || score > best.score) best = { score, a };
   }

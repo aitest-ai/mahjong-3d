@@ -742,9 +742,9 @@ export class Game {
   allReady(humanSeats) { return humanSeats.every(s => this.ready.has(s)); }
 
   // ================= 給某位玩家看的畫面 =================
-  view(s, names) {
+  view(s, names, all = false) {
     const R = this.rules;
-    const reveal = this.phase === 'end' || this.event === 'open';
+    const reveal = this.phase === 'end' || this.event === 'open' || all;
     const seats = (this.seats || []).map((P, k) => {
       const mine = k === s;
       const show = mine || reveal || P.done || this.opts.spectatorAll;
@@ -764,16 +764,17 @@ export class Game {
       wallCount: this.wall ? Math.max(0, this.liveCount()) : 0, wallTotal: this.wall ? this.wall.length : 0,
       deadCount: this.deadWall?.length || 0,
       dora: R.deadWall ? this.doraIndicators() : [], gold: this.goldTile, wildCodes: this.hr?.wildCodes || [],
-      event: this.event, drawnId: this.turn === s ? this.drawnId : null,
+      event: this.event, drawnId: all || this.turn === s ? this.drawnId : null,
       lastDiscard: this.lastDiscard, riichiPot: this.riichiPot,
       points: this.players.map(p => p.points), seats, names,
-      actions: this.actions(s), over: this.over, results: this.phase === 'end' ? this.results : this.results,
+      actions: all ? [] : this.actions(s), over: this.over, results: this.phase === 'end' ? this.results : this.results,
       exDir: this.exDir, fun: this.opts.fun,
       lucky: this.phase === 'lucky' && this.lucky.seat === s ? this.lucky.choices : null,
       claimTile: this.claim?.tile || null,
       handDeltas: this.handDeltas, drawDeltas: this.drawDeltas, tenpai: this.phase === 'end' ? this.tenpaiAtDraw : null,
     };
-    if (this.opts.fun.coach && this.seats && this.seats[s]) {
+    if (all) v.replay = true;
+    if (!all && this.opts.fun.coach && this.seats && this.seats[s]) {
       const P = this.seats[s];
       const need = R.setsNeeded - P.melds.length;
       const full = P.hand.length === need * 3 + 2;

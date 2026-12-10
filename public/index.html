@@ -129,6 +129,17 @@
         </div>
       </div>
       <div id="emoteMenu" class="emote-menu hidden"></div>
+      <div id="replayBar" class="replay-bar hidden">
+        <div id="replayCap" class="replay-cap"></div>
+        <div class="replay-ctl">
+          <button data-rp="first">⏮</button><button data-rp="prev">◀</button>
+          <button data-rp="play" id="rpPlay">▶ 播放</button>
+          <button data-rp="next">▶</button><button data-rp="last">⏭</button>
+          <input type="range" id="rpSlider" min="0" value="0">
+          <span id="rpPos"></span>
+          <button data-rp="exit" class="primary">結束回放</button>
+        </div>
+      </div>
     </div>
   </section>
 

@@ -79,7 +79,8 @@ export async function joinRoom({ code, token, name, avatar, onMsg, onClose, onEr
   await loadLib();
   const peer = new window.Peer();
   await new Promise((res, rej) => { peer.on('open', res); peer.on('error', rej); });
-  const conn = peer.connect(PREFIX + code.toUpperCase(), { reliable: true, serialization: 'json' });
+  // 用預設的 binary 序列化：大訊息會自動切塊（json 模式超過約 16KB 會直接丟掉）
+  const conn = peer.connect(PREFIX + code.toUpperCase(), { reliable: true });
   let opened = false;
   peer.on('error', e => onError?.(e.type === 'peer-unavailable' ? new Error('找不到這個房間（房主可能已離開）') : e));
   conn.on('open', () => { opened = true; conn.send({ t: 'hello', token }); });

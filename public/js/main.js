@@ -8,7 +8,8 @@ import { hostRoom, joinRoom } from './p2p.js';
 
 // 有 Node 伺服器就用 WebSocket；靜態網站（GitHub Pages）改用點對點
 let HAS_SERVER = false;
-const serverCheck = location.protocol === 'file:' ? Promise.resolve(false)
+const STATIC_SITE = location.protocol === 'file:' || !!document.querySelector('meta[name="mj-static"]');
+const serverCheck = STATIC_SITE ? Promise.resolve(false)
   : fetch('health', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => t.trim() === 'ok').catch(() => false);
 
 const $ = s => document.querySelector(s);
@@ -191,6 +192,11 @@ function onMsg(m) {
     case 'hint': scene.hintId = m.id; rerender(); if (m.id == null) toast('現在沒有建議'); break;
     case 'error': toast(m.msg); break;
     case 'gameOver': showGameOver(m.final); break;
+    case 'replay':
+      if (!m.part) RP.buf = [];
+      RP.buf.push(...m.frames);
+      if ((m.part || 0) >= (m.total || 1) - 1) { const f = RP.buf; RP.buf = []; startReplay(f); }
+      break;
     case 'left': show('#lobby'); break;
   }
 }
@@ -225,12 +231,13 @@ const scene = new TableScene($('#c3d'), {
 function onState(m) {
   if (!S.mode) S.mode = 'net';
   if ($('#game').classList.contains('hidden')) { show('#game'); }
-  $('#modal').classList.add('hidden');
+  if (!RP.frames) $('#modal').classList.add('hidden');
   const prev = S.view;
   S.view = m.view;
   S.deadline = m.timeLeft ? Date.now() + m.timeLeft : 0;
   if (m.view.phase !== 'turn' || m.view.turn !== m.view.seat) { S.selected = null; S.riichiMode = false; S.skillMode = null; scene.selected = null; scene.hintId = null; }
   if (m.view.phase !== 'exchange') { S.multiSel.clear(); scene.multiSel.clear(); }
+  if (RP.frames) return; // 回放中：先存著，結束回放再畫
   handleEvents(m.events || [], m.view, prev);
   rerender();
 }
@@ -564,21 +571,109 @@ function showResult(v) {
     return `<tr><td>${nm(s)}${s === v.seat ? '（你）' : ''}</td><td class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</td><td>${v.points[s].toLocaleString()}</td></tr>`;
   }).join('')}</table>`;
   const ready = !(v.actions || []).some(a => a.type === 'next');
-  html += v.over ? '<p>比賽結束，結算中…</p>' : `<button class="primary big" id="btnNext" ${ready ? 'disabled' : ''}>${ready ? '等其他人…' : '下一局 ▶'}</button>`;
+  html += v.over ? '<p>比賽結束，結算中…</p>' : `<button class="primary big" id="btnNext" ${ready ? 'disabled' : ''}>${ready ? '等其他人…' : '下一局 ▶'}</button> <button class="big" id="btnReplay">🎬 回放這一局</button>`;
   openModal(html, true);
   const b = $('#btnNext'); if (b) b.onclick = () => { act({ type: 'next' }); b.disabled = true; b.textContent = '等其他人…'; };
+  const rb = $('#btnReplay'); if (rb) rb.onclick = () => send({ t: 'replay' });
   if (v.over) setTimeout(() => act({ type: 'next' }), 1200);
 }
 
 function showGameOver(final) {
   const medal = ['🥇', '🥈', '🥉', '🎗️'];
   const html = `<h2>最終排名</h2><table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
-    <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnBack">回大廳</button>`;
+    <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnLastReplay">🎬 回放最後一局</button> <button class="big" id="btnBack">回大廳</button>`;
   openModal(html, false);
   if (final[0].seat === S.view?.seat) { scene.confetti(400); say('恭喜你拿第一'); }
   $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(); else { show('#waiting'); renderWaiting(); } };
   $('#btnBack').onclick = () => { closeModal(); quit(); };
+  $('#btnLastReplay').onclick = () => { RP.afterGameOver = final; send({ t: 'replay' }); };
 }
+
+// ================= 回放 =================
+const RP = { frames: null, i: 0, timer: null, afterGameOver: null, buf: [] };
+
+function startReplay(frames) {
+  if (!frames?.length) { toast('這局沒有可以回放的紀錄'); return; }
+  RP.frames = frames; RP.i = 0;
+  closeModal();
+  $('#hud').classList.add('replaying');
+  $('#replayBar').classList.remove('hidden');
+  $('#rpSlider').max = frames.length - 1;
+  showFrame(0);
+}
+
+function frameCaption(f) {
+  const v = f.view;
+  const nm = s => esc(v.names[s]?.name || '');
+  const parts = [];
+  for (const e of f.events) {
+    if (e.type === 'handStart') parts.push(`第 ${v.handNo} 局開始`);
+    else if (e.type === 'draw') parts.push(`${nm(e.seat)} 摸牌`);
+    else if (e.type === 'discard') parts.push(`${nm(e.seat)} 打出 ${tileImg(e.tile.c, e.tile.red)}`);
+    else if (e.type === 'call') parts.push(`${nm(e.seat)} ${CALL_CN[e.call]}`);
+    else if (e.type === 'flower') parts.push(`${nm(e.seat)} 補花`);
+    else if (e.type === 'riichi') parts.push(`${nm(e.seat)} 立直`);
+    else if (e.type === 'skill') parts.push(`${nm(e.seat)} 用了${SKILLS[e.skill].name}`);
+    else if (e.type === 'gold') parts.push(`開金 ${tileImg(e.tile.c)}`);
+    else if (e.type === 'exchangeDone') parts.push('換三張完成');
+    else if (e.type === 'queDone') parts.push('定缺完成');
+    else if (e.type === 'win') parts.push(e.results.map(r => `🎉 ${nm(r.seat)} ${r.tsumo ? '自摸' : '胡'}（${esc(r.label)}）`).join('、'));
+    else if (e.type === 'exhaust') parts.push('流局');
+  }
+  return parts.slice(-3).join('　→　');
+}
+
+function showFrame(i) {
+  RP.i = Math.max(0, Math.min(RP.frames.length - 1, i));
+  const f = RP.frames[RP.i];
+  const v = { ...f.view, seat: S.view?.seat ?? 0, actions: [] };
+  scene.selected = null; scene.hintId = null; scene.multiSel = new Set();
+  scene.update(v, { disabled: new Set() });
+  renderInfo(v); renderPlates(v);
+  $('#replayCap').innerHTML = frameCaption(f) || '　';
+  $('#rpSlider').value = RP.i;
+  $('#rpPos').textContent = `${RP.i + 1} / ${RP.frames.length}`;
+}
+
+function replayPlay(on) {
+  clearInterval(RP.timer); RP.timer = null;
+  $('#rpPlay').textContent = on ? '⏸ 暫停' : '▶ 播放';
+  if (!on) return;
+  RP.timer = setInterval(() => {
+    if (RP.i >= RP.frames.length - 1) return replayPlay(false);
+    showFrame(RP.i + 1);
+    const e = RP.frames[RP.i].events;
+    if (e.some(x => x.type === 'discard')) sfx('discard');
+    if (e.some(x => x.type === 'call')) sfx('call');
+    if (e.some(x => x.type === 'win')) sfx('win');
+  }, 650);
+}
+
+function exitReplay() {
+  replayPlay(false);
+  RP.frames = null;
+  $('#hud').classList.remove('replaying');
+  $('#replayBar').classList.add('hidden');
+  if (RP.afterGameOver) { const f = RP.afterGameOver; RP.afterGameOver = null; showGameOver(f); return; }
+  rerender();
+  if (S.view?.phase === 'end') { S.resultShownFor = 0; showResult(S.view); }
+}
+
+$('#replayBar').onclick = e => {
+  const k = e.target.dataset.rp; if (!k || !RP.frames) return;
+  if (k === 'first') showFrame(0);
+  if (k === 'prev') { replayPlay(false); showFrame(RP.i - 1); }
+  if (k === 'next') { replayPlay(false); showFrame(RP.i + 1); }
+  if (k === 'last') showFrame(RP.frames.length - 1);
+  if (k === 'play') replayPlay(!RP.timer);
+  if (k === 'exit') exitReplay();
+};
+$('#rpSlider').oninput = e => { replayPlay(false); showFrame(+e.target.value); };
+addEventListener('keydown', e => {
+  if (!RP.frames || e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.key === 'ArrowRight') showFrame(RP.i + 1);
+  if (e.key === 'ArrowLeft') showFrame(RP.i - 1);
+});
 
 // ================= 聊天與表情 =================
 function clearChat() { $('#chatLog').innerHTML = ''; }

@@ -82,6 +82,7 @@ export class Room {
     const g = this.game;
     const events = g.takeLog();
     this.reactToEvents(events);
+    this.record(events);
     clearTimeout(this.timer);
     const pending = [0, 1, 2, 3].filter(i => g.actions(i).length);
     const autoPending = pending.filter(i => this.isAuto(i));
@@ -152,6 +153,32 @@ export class Room {
     this.step();
   }
 
+  // 回放：每一步存一份全知視角（只在有人要看時才傳出去）
+  record(events) {
+    const g = this.game;
+    if (events.some(e => e.type === 'handStart')) this.history = [];
+    const key = events.filter(e => ['draw', 'discard', 'call', 'flower', 'win', 'exhaust', 'skill', 'gold', 'exchangeDone', 'queDone', 'riichi', 'handStart', 'handEnd'].includes(e.type));
+    if (!key.length) return;
+    const lite = key.map(e => ({ type: e.type, seat: e.seat, call: e.call, tile: e.tile, skill: e.skill, tsumo: e.tsumo, from: e.from, results: e.results?.map(r => ({ seat: r.seat, label: r.label, tsumo: r.tsumo })) }));
+    (this.history ||= []).push({ view: g.view(0, this.names(), true), events: lite });
+    if (this.history.length > 600) this.history.shift();
+  }
+
+  sendReplay(id) {
+    const g = this.game;
+    // 分段送（點對點連線一則訊息太大會失敗）
+    const frames = this.history || [];
+    const total = Math.max(1, Math.ceil(frames.length / 10));
+    for (let k = 0; k < total; k++) this.send(id, { t: 'replay', part: k, total, frames: frames.slice(k * 10, k * 10 + 10) });
+    // 正在看回放就多給兩分鐘再開下一局
+    if (g && g.phase === 'end' && !g.allReady(this.humans().filter(i => !this.isAuto(i)))) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.nextHand(), 120000);
+      this.deadline = Date.now() + 120000;
+      this.broadcastState([]);
+    }
+  }
+
   broadcastState(events) {
     const names = this.names();
     for (const i of this.humans()) {
@@ -197,6 +224,8 @@ export class Room {
       // 被丟東西的電腦有時會回嘴
       const tg = this.seats[m.target];
       if (tg?.type === 'bot' && Math.random() < 0.5) setTimeout(() => this.broadcast({ t: 'emote', seat: m.target, emoji: rand(['😤', '🍅', '💢', '😂', '🌹']), target: i }), 900);
+    } else if (m.t === 'replay') {
+      this.sendReplay(id);
     } else if (m.t === 'hint' && this.game) {
       const h = hint(this.game, i);
       this.send(id, { t: 'hint', id: h?.id ?? null });
