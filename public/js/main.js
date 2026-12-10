@@ -11,6 +11,9 @@ import { recordHand, recordGame, recordEfficiency, statsHTML, resetStats, export
 import { openDaily, dailyGameOpts, recordDailyGame, dailyShareAfterGame } from './daily.js';
 import { openTutorial, tutorialDone, tutorialStarted } from './tutorial.js';
 import { openPractice } from './practice.js';
+import { playerLevel } from './profile.js';
+import { faceURL } from './textures.js';
+import { todayStr } from '../shared/puzzle.js';
 import { load as loadStats } from './stats.js';
 
 // 有 Node 伺服器就用 WebSocket；靜態網站（GitHub Pages）改用點對點
@@ -59,15 +62,16 @@ store.set('mj.token', S.token);
 // ================= 大廳 =================
 function initLobby() {
   $('#nameInput').value = S.profile.name;
-  $('#nameInput').oninput = e => { S.profile.name = e.target.value.trim(); store.set('mj.profile', S.profile); };
+  $('#nameInput').oninput = e => { S.profile.name = e.target.value.trim(); store.set('mj.profile', S.profile); refreshHome(); };
   $('#avatarPick').innerHTML = AVATARS.map(a => `<button data-a="${a}" class="${a === S.profile.avatar ? 'on' : ''}">${a}</button>`).join('');
   $('#avatarPick').onclick = e => {
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
-    S.profile.avatar = a; store.set('mj.profile', S.profile);
+    S.profile.avatar = a; store.set('mj.profile', S.profile); refreshHome();
     [...$('#avatarPick').children].forEach(b => b.classList.toggle('on', b.dataset.a === a));
   };
   $('#variantGrid').innerHTML = Object.values(VARIANTS).map(v => `
     <button class="vcard ${v.key === S.variant ? 'on' : ''}" data-v="${v.key}">
+      <img class="vtile" src="${faceURL(VTILE[v.key][0], VTILE[v.key][1])}" alt="">
       <i>${esc(v.region)}</i><b>${esc(v.name)}</b><p>${esc(v.blurb)}</p>
       <span class="more" data-rules="${v.key}">看完整規則</span>
     </button>`).join('');
@@ -102,13 +106,13 @@ function initLobby() {
   $('#btnPractice').onclick = () => openPractice({ openModal });
   const practice = () => { closeModal(); startSolo(false, { variant: 'pushdown', difficulty: 'easy', hands: 1, botTrait: 'mix', fun: { coach: true, skills: false, wheel: false, speed: false } }); };
   $('#btnTutorial').onclick = () => openTutorial({ openModal, toast, startPractice: practice });
-  if (tutorialDone()) $('#btnTutorial').textContent = '🎓 新手教學（已完成，可複習）';
-  else if (!tutorialStarted() && !loadStats().hands && !new URLSearchParams(location.search).get('room')) setTimeout(() => toast('第一次玩麻將？可以先試試上面的「🎓 新手教學」', 5000), 1200);
+  if (!tutorialStarted() && !loadStats().hands && !new URLSearchParams(location.search).get('room')) setTimeout(() => toast('第一次玩麻將？可以先點「🎓 新手教學」', 5000), 1200);
+  initMenu();
   $('#btnDaily').onclick = () => openDaily({ openModal, toast, startDailyGame: go => { closeModal(); startSolo(false, go); } });
   $('#btnRulesAll').onclick = () => showRules(S.variant);
   $('#btnHowTo').onclick = showHowTo;
   const q = new URLSearchParams(location.search).get('room');
-  if (q) { $('#codeInput').value = q.toUpperCase(); toast('輸入暱稱後按「加入」'); }
+  if (q) { $('#codeInput').value = q.toUpperCase(); goView('online'); toast('朋友邀請你加入房間，按「加入」'); }
   serverCheck.then(has => {
     HAS_SERVER = has;
     if (has) {
@@ -124,6 +128,83 @@ function initLobby() {
   });
 }
 
+// ================= 主選單 =================
+const VTILE = { taiwan: ['f5'], riichi: ['m5', true], fuzhou: ['p8'], sichuan: ['s1'], hongkong: ['z6'], guobiao: ['z1'], pushdown: ['z5'] };
+const OPT_IDS = ['optHands', 'optDiff', 'optTrait', 'optSpeed', 'optMinFan', 'optGbMin', 'optSpectDelay'];
+const HANDS_CN = { 1: '快速', 4: '一圈', 8: '半莊' };
+const DIFF_CN = { easy: '新手', normal: '普通', hard: '高手' };
+
+function goView(name) {
+  const v = name.startsWith('setup') ? 'vSetup' : name === 'online' ? 'vOnline' : 'vHome';
+  for (const id of ['vHome', 'vSetup', 'vOnline']) $('#' + id).classList.toggle('hidden', id !== v);
+  if (v === 'vSetup') {
+    const host = name === 'setup-host';
+    $('#setupTitle').textContent = host ? '開房間：選規則' : '單機對戰：選規則';
+    $('#btnSolo').classList.toggle('hidden', host);
+    $('#btnWatchBots').classList.toggle('hidden', host);
+    $('#btnCreate').classList.toggle('hidden', !host);
+    document.querySelector('.spect-opt')?.classList.toggle('hidden', !host);
+  }
+  if (v === 'vHome') refreshHome();
+  $('#lobby').scrollTop = 0;
+}
+
+function refreshHome() {
+  if (!$('#pcard')) return;
+  const L = playerLevel();
+  $('#pcAvatar').textContent = S.profile.avatar || '🙂';
+  $('#pcName').textContent = S.profile.name || '點我取名字';
+  $('#pcTitle').textContent = `Lv.${L.lv}　${L.title}`;
+  $('#pcXp').style.width = Math.min(100, Math.round(L.cur / L.span * 100)) + '%';
+  $('#pcXpText').textContent = `經驗 ${L.cur} / ${L.span}`;
+  $('#pcStats').innerHTML = `<span>🏆 成就 ${L.ach}/${L.achTotal}</span><span>🀄 ${L.games} 場</span>${L.winRate != null ? `<span>🎯 胡牌率 ${L.winRate}%</span>` : ''}`;
+  $('#quickInfo').textContent = `${VARIANTS[S.variant].name}・${HANDS_CN[$('#optHands').value] || ''}・電腦${DIFF_CN[$('#optDiff').value] || ''}`;
+  const dl = store.get('mj.daily.v1', {}), today = dl?.puzzles?.[todayStr()];
+  const n = (today?.answers?.length || 0) + (today?.adv?.length || 0);
+  const db = $('#dailyBadge');
+  db.textContent = n >= 10 ? '✔ 今天的題目都做完了' : n ? `今天做了 ${n}/10 題` : '🔥 今天的題目還沒做';
+  db.className = n >= 10 ? 'badge-done' : n ? '' : 'badge-new';
+  const pr = store.get('mj.practice.v1', {});
+  $('#practiceBadge').textContent = pr?.total ? `答對 ${pr.correct}/${pr.total} 題` : '不限題數，練牌效率';
+  const tb = $('#tutBadge');
+  tb.textContent = tutorialDone() ? '✔ 基礎篇完成，可複習' : tutorialStarted() ? '繼續上次的進度' : '10 分鐘學會';
+  tb.className = tutorialDone() ? 'badge-done' : '';
+  const st = loadStats();
+  $('#statsBadge').textContent = st.hands ? `${st.games} 場・${st.hands} 局` : '勝率、牌效率、成就';
+}
+
+function initMenu() {
+  // 記住上次的設定（快速開始用）
+  const saved = store.get('mj.opts', {});
+  for (const id of OPT_IDS) {
+    const el = $('#' + id); if (!el) continue;
+    if (saved[id] != null && [...el.options].some(o => o.value === String(saved[id]))) el.value = saved[id];
+    el.addEventListener('change', () => { const o = store.get('mj.opts', {}); o[id] = el.value; store.set('mj.opts', o); refreshHome(); });
+  }
+  $('#variantGrid').addEventListener('click', () => setTimeout(refreshHome, 0));
+  $('#lobby').addEventListener('click', e => {
+    const go = e.target.closest('[data-go]')?.dataset.go;
+    if (go) { goView(go); sfx('draw'); }
+  });
+  $('#btnQuick').onclick = () => { sfx('call'); startSolo(false); };
+  $('#pcard').onclick = e => { e.stopPropagation(); $('#profileBox').classList.toggle('hidden'); };
+  $('#profileDone').onclick = () => $('#profileBox').classList.add('hidden');
+  document.addEventListener('click', e => { if (!e.target.closest('#profileBox') && !e.target.closest('#pcard')) $('#profileBox')?.classList.add('hidden'); });
+  $('#btnSoundHome').onclick = e => { audio.muted = !audio.muted; e.target.textContent = audio.muted ? '🔇' : '🔊'; $('#btnSound').textContent = e.target.textContent; };
+  // 滑過按鈕的音效：使用者點過畫面後才播（瀏覽器規定）
+  let armed = false;
+  addEventListener('pointerdown', () => { armed = true; }, { once: true });
+  document.querySelectorAll('.mbtn').forEach(b => b.addEventListener('mouseenter', () => { if (armed) sfx('tick'); }));
+  // 背景飄浮的麻將牌
+  const bg = $('#menuBg');
+  const codes = ['m1', 'p5', 's7', 'z5', 'z6', 'z7', 'z1', 'm9', 'p1', 's1', 'f1', 'f5', 'z2', 'm5', 'p9', 's9'];
+  bg.innerHTML = codes.map((c, i) => {
+    const dur = 16 + Math.random() * 18, r0 = Math.round(Math.random() * 60 - 30), r1 = r0 + Math.round(Math.random() * 240 - 120);
+    return `<img src="${faceURL(c)}" alt="" style="left:${(i / codes.length) * 100 + Math.random() * 4}%;animation-duration:${dur}s;animation-delay:-${Math.random() * dur}s;--r0:${r0}deg;--r1:${r1}deg">`;
+  }).join('');
+  goView(new URLSearchParams(location.search).get('room') ? 'online' : 'home');
+}
+
 function myName() { return S.profile.name || '我'; }
 function gatherOpts() {
   return {
@@ -135,6 +216,7 @@ function gatherOpts() {
 
 function show(id) {
   for (const s of ['#lobby', '#waiting', '#game']) $(s).classList.toggle('hidden', s !== id);
+  if (id === '#lobby') goView('home');
   if (id === '#game') {
     setTimeout(() => scene.resize(), 30);
     if (innerHeight > innerWidth * 1.2) toast('📱 手機橫放玩起來更舒服', 3500);

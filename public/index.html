@@ -19,25 +19,54 @@
 <div id="app">
   <!-- 大廳 -->
   <section id="lobby" class="screen">
-    <div class="lobby-inner">
-      <header class="hero">
+    <div class="menu-bg" id="menuBg" aria-hidden="true"></div>
+
+    <!-- 主選單 -->
+    <div class="view" id="vHome">
+      <div class="home-top">
+        <button class="pcard" id="pcard" title="點這裡改暱稱和頭像">
+          <span class="pav" id="pcAvatar">🙂</span>
+          <span class="pinfo"><b id="pcName">我</b><small id="pcTitle">麻將新手</small>
+            <span class="xpbar"><i id="pcXp"></i></span><small class="pxp" id="pcXpText">Lv.1</small></span>
+        </button>
+        <div class="pstats" id="pcStats"></div>
+        <div class="home-btns"><button id="btnSoundHome" title="音效">🔊</button><button id="btnHowTo" title="怎麼操作與設定">⚙️</button></div>
+        <div class="profile-pop hidden" id="profileBox">
+          <label>暱稱 <input id="nameInput" maxlength="10" placeholder="輸入你的名字"></label>
+          <div class="avatars" id="avatarPick"></div>
+          <button class="primary" id="profileDone">完成</button>
+        </div>
+      </div>
+
+      <header class="logo">
         <div class="hero-tiles"><span>雀</span><span>神</span><span>大</span><span>亂</span><span>鬥</span></div>
-        <p>七種地方規則 × 技能卡 × 命運轉盤 × 真人連線，電腦補位隨時開打</p>
-        <button class="big tut-btn" id="btnTutorial">🎓 第一次玩？新手教學（約 12 分鐘）</button>
+        <p class="tagline">七種地方規則・技能卡・命運轉盤・真人連線</p>
       </header>
 
-      <div class="panel profile">
-        <label>暱稱 <input id="nameInput" maxlength="10" placeholder="輸入你的名字"></label>
-        <div class="avatars" id="avatarPick"></div>
-      </div>
+      <nav class="menu">
+        <button class="mbtn quick" id="btnQuick"><span class="mi">▶</span><span><b>快速開始</b><small id="quickInfo"></small></span></button>
+        <div class="mgrid">
+          <button class="mbtn" data-go="setup-solo"><span class="mi">🎮</span><span><b>單機對戰</b><small>和電腦打，自選規則</small></span></button>
+          <button class="mbtn" data-go="online"><span class="mi">🌐</span><span><b>線上對戰</b><small>開房、加入、觀戰</small></span></button>
+          <button class="mbtn daily-btn" id="btnDaily"><span class="mi">📅</span><span><b>每日挑戰</b><small id="dailyBadge">何切＋同牌局</small></span></button>
+          <button class="mbtn" id="btnPractice"><span class="mi">🧠</span><span><b>何切練習</b><small id="practiceBadge">不限題數</small></span></button>
+          <button class="mbtn tut-btn" id="btnTutorial"><span class="mi">🎓</span><span><b>新手教學</b><small id="tutBadge">10 分鐘學會</small></span></button>
+          <button class="mbtn" id="btnStats"><span class="mi">📊</span><span><b>戰績成就</b><small id="statsBadge">勝率、成就</small></span></button>
+        </div>
+        <div class="menu-foot"><button class="link" id="btnRulesAll">📖 各地規則說明</button></div>
+      </nav>
+    </div>
 
-      <div class="panel">
-        <h2>① 選規則</h2>
-        <div class="variants" id="variantGrid"></div>
-      </div>
-
-      <div class="panel">
-        <h2>② 調整玩法</h2>
+    <!-- 開局設定 -->
+    <div class="view hidden" id="vSetup">
+      <div class="vhead"><button class="back" data-go="home">← 返回</button><h2 id="setupTitle">單機對戰</h2></div>
+      <div class="lobby-inner">
+        <div class="panel">
+          <h2>① 選規則</h2>
+          <div class="variants" id="variantGrid"></div>
+        </div>
+        <div class="panel">
+          <h2>② 調整玩法</h2>
         <div class="opts">
           <label>長度
             <select id="optHands">
@@ -75,30 +104,27 @@
         <div class="funs" id="funGrid"></div>
         <label class="fun spect-opt"><input type="checkbox" id="optSpectHands"><div><b>觀戰可看手牌</b><span>開連線房間時：觀眾能看到所有人的手牌（朋友間教學用；預設關閉，避免場外報牌）。</span>
           <span>觀眾畫面延遲 <select id="optSpectDelay"><option value="0">不延遲</option><option value="5" selected>5 秒</option><option value="15">15 秒</option><option value="30">30 秒</option></select></span></div></label>
+        </div>
       </div>
+      <div class="start-bar">
+        <button class="big primary" id="btnSolo">🎮 開始對戰</button>
+        <button class="big" id="btnWatchBots" title="四家都是電腦，全部手牌攤開，適合學習">🤖 看電腦對打</button>
+        <button class="big primary" id="btnCreate">🌐 建立房間</button>
+      </div>
+    </div>
 
-      <div class="panel start">
-        <h2>③ 開打</h2>
-        <div class="start-row">
-          <button class="big primary" id="btnSolo">🎮 單機（和電腦打）</button>
-          <button class="big daily-btn" id="btnDaily">📅 每日挑戰</button>
-          <button class="big" id="btnPractice">🧠 何切練習</button>
-          <button class="big" id="btnCreate">🌐 開連線房間</button>
-          <div class="join">
-            <input id="codeInput" maxlength="4" placeholder="房號" autocomplete="off">
-            <button class="big" id="btnJoin">加入</button>
-            <button class="big" id="btnSpectate" title="不上桌，只看別人打">👀 觀戰</button>
-          </div>
-          <button class="big" id="btnWatchBots" title="四家都是電腦，全部手牌攤開，適合學習">🤖 看電腦對打</button>
+    <!-- 線上對戰 -->
+    <div class="view hidden" id="vOnline">
+      <div class="vhead"><button class="back" data-go="home">← 返回</button><h2>線上對戰</h2></div>
+      <div class="lobby-inner">
+        <div class="daily-cards">
+          <div class="dcard"><h3>🏠 開房間</h3><p>選好規則後拿到 4 碼房號，傳給朋友就能一起打，空位自動補電腦。</p><button class="primary big" data-go="setup-host">選規則並開房</button></div>
+          <div class="dcard"><h3>🚪 加入／觀戰</h3><p>輸入朋友給的房號。</p>
+            <div class="join"><input id="codeInput" maxlength="4" placeholder="房號" autocomplete="off"><button class="big primary" id="btnJoin">加入</button><button class="big" id="btnSpectate" title="不上桌，只看別人打">👀 觀戰</button></div></div>
         </div>
         <div id="roomList" class="room-list"></div>
         <p class="note" id="netNote"></p>
       </div>
-      <footer class="foot">
-        <button class="link" id="btnRulesAll">📖 各地規則說明</button>
-        <button class="link" id="btnHowTo">❓ 怎麼操作</button>
-        <button class="link" id="btnStats">📊 我的戰績</button>
-      </footer>
     </div>
   </section>
 
