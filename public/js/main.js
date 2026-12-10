@@ -676,7 +676,10 @@ function showResult(v) {
     return `<tr><td>${nm(s)}${s === v.seat ? '（你）' : ''}</td><td class="${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d}</td><td>${v.points[s].toLocaleString()}</td></tr>`;
   }).join('')}</table>`;
   const ready = !(v.actions || []).some(a => a.type === 'next');
-  html += v.over ? '<p>比賽結束，結算中…</p>' : `<button class="primary big" id="btnNext" ${ready ? 'disabled' : ''}>${ready ? '等其他人…' : '下一局 ▶'}</button> <button class="big" id="btnReplay">🎬 回放這一局</button>${S.review[v.handNo]?.length ? ' <button class="big" id="btnReview">📋 牌效率檢討</button>' : ''}`;
+  const extra = ` <button class="big" id="btnReplay">🎬 回放這一局</button>${S.review[v.handNo]?.length ? ' <button class="big" id="btnReview">📋 牌效率檢討</button>' : ''}`;
+  html += v.over
+    ? `<p>比賽結束！</p><button class="primary big" id="btnNext" ${ready ? 'disabled' : ''}>${ready ? '等其他人…' : '看最終排名 ▶'}</button>${extra}`
+    : `<button class="primary big" id="btnNext" ${ready ? 'disabled' : ''}>${ready ? '等其他人…' : '下一局 ▶'}</button>${extra}`;
   openModal(html, true);
   const b = $('#btnNext'); if (b) b.onclick = () => { act({ type: 'next' }); b.disabled = true; b.textContent = '等其他人…'; };
   const rb = $('#btnReplay'); if (rb) rb.onclick = () => send({ t: 'replay' });
@@ -685,7 +688,7 @@ function showResult(v) {
     openModal(reviewHTML(v.handNo) + '<p><button class="primary" id="btnBackRes">← 回結算</button></p>');
     $('#btnBackRes').onclick = () => { S.resultShownFor = 0; showResult(S.view); };
   };
-  if (v.over) setTimeout(() => act({ type: 'next' }), 1200);
+  S.lastHandNo = v.handNo;
 }
 
 function achToast(list) {
@@ -730,12 +733,14 @@ function showGameOver(final) {
   if (S.daily && !S.spectator && S.view) {
     const place = final.findIndex(f => f.seat === S.view.seat) + 1;
     const pts = final[place - 1].points;
-    const rec = recordDailyGame(S.daily, pts, place, S.view.variant);
+    const dkey = 'daily-' + S.gameKey;
+    const rec = S.recorded.has(dkey) ? (S.dailyRec || { best: pts }) : (S.dailyRec = recordDailyGame(S.daily, pts, place, S.view.variant));
+    S.recorded.add(dkey);
     S.dailyShare = dailyShareAfterGame(S.daily, S.view.variant, pts, place);
     dailyLine = `<p>📅 每日牌局：這次 ${pts.toLocaleString()} 分，今天最佳 ${rec.best.toLocaleString()} 分。<button id="btnDailyShare">📋 複製成績</button></p>`;
   }
   const html = `<h2>最終排名</h2>${dailyLine}<table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
-    <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnLastReplay">🎬 回放最後一局</button> <button class="big" id="btnBack">回大廳</button>`;
+    <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnLastReplay">🎬 回放最後一局</button>${S.review[S.lastHandNo]?.length && !S.spectator ? ' <button class="big" id="btnLastReview">📋 最後一局檢討</button>' : ''} <button class="big" id="btnBack">回大廳</button>`;
   openModal(html, false);
   if (!S.spectator && final[0].seat === S.view?.seat) { scene.confetti(400); say('恭喜你拿第一'); }
   $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(S.watchBots, S.daily ? dailyGameOpts(S.daily) : null); else { show('#waiting'); renderWaiting(); } };
@@ -743,6 +748,8 @@ function showGameOver(final) {
   if (ds) ds.onclick = () => navigator.clipboard?.writeText(S.dailyShare).then(() => toast('已複製')).catch(() => toast('無法複製'));
   $('#btnBack').onclick = () => { closeModal(); quit(); };
   $('#btnLastReplay').onclick = () => { RP.afterGameOver = final; send({ t: 'replay' }); };
+  const lr = $('#btnLastReview');
+  if (lr) lr.onclick = () => { openModal(reviewHTML(S.lastHandNo) + '<p><button class="primary" id="btnBackOver">← 回最終排名</button></p>'); $('#btnBackOver').onclick = () => showGameOver(final); };
 }
 
 // ================= 回放 =================
