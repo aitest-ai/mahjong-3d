@@ -1,0 +1,227 @@
+// 房間：座位、計時、電腦玩家、聊天。伺服器和單機模式共用。
+import { Game } from './game.js';
+import { decide, hint } from './ai.js';
+
+export const BOT_PROFILES = [
+  { name: '阿嬤', avatar: '👵', style: 'normal', lines: { win: ['阿嬤年輕時是麻將社社長喔', '呵呵，胡了胡了'], lose: ['唉唷，老花眼看錯了', '阿嬤不跟你們計較'], call: ['這張阿嬤要了！', '等這張很久了'], riichi: ['嘿嘿，要小心囉'] } },
+  { name: '雀神小明', avatar: '😎', style: 'hard', lines: { win: ['就這？', '雀神不是叫假的'], lose: ['運氣而已啦', '下一把讓你看看'], call: ['謝啦！', '碰碰碰'], riichi: ['我要開始認真了'] } },
+  { name: '機器貓', avatar: '🤖', style: 'normal', lines: { win: ['計算完畢，胡牌機率 100%', '嗶嗶，勝利'], lose: ['錯誤：對手太強', '重新計算中……'], call: ['偵測到有用的牌', '嗶！'], riichi: ['進入聽牌模式'] } },
+  { name: '新手小美', avatar: '🐣', style: 'easy', lines: { win: ['咦？我胡了嗎？！', '哇真的胡了！'], lose: ['嗚嗚怎麼又是我', '我還在學啦'], call: ['這樣可以碰嗎？', '我碰！應該對吧'], riichi: ['我好像快胡了'] } },
+  { name: '麻將王阿德', avatar: '🧔', style: 'hard', lines: { win: ['老江湖了啦', '牌桌如人生'], lose: ['這把讓你', '少年仔不錯喔'], call: ['來來來', '這張剛好'], riichi: ['聽了，各位保重'] } },
+  { name: '貓咪喵喵', avatar: '🐱', style: 'easy', lines: { win: ['喵！', '喵喵喵～（得意）'], lose: ['喵嗚……', '（舔爪子）'], call: ['喵！（伸爪）'], riichi: ['（尾巴豎起來）'] } },
+];
+
+const rand = a => a[Math.floor(Math.random() * a.length)];
+
+export class Room {
+  constructor({ code = 'LOCAL', opts = {}, send, botDelay = 650 }) {
+    this.code = code;
+    this.opts = { variant: 'taiwan', hands: 4, fun: {}, difficulty: 'normal', turnTime: 25, ...opts };
+    this.send = send; // (clientId, msg)
+    this.seats = [null, null, null, null];
+    this.host = null;
+    this.game = null;
+    this.timer = null;
+    this.botDelay = botDelay;
+    this.deadline = 0;
+    this.usedProfiles = new Set();
+  }
+
+  lobbyInfo() {
+    return {
+      code: this.code, opts: this.opts, host: this.host, started: !!this.game,
+      seats: this.seats.map(s => s && { name: s.name, avatar: s.avatar, bot: s.type === 'bot', connected: s.connected !== false, difficulty: s.difficulty }),
+    };
+  }
+  broadcastLobby() { for (const s of this.seats) if (s?.type === 'human') this.send(s.id, { t: 'lobby', room: this.lobbyInfo() }); }
+
+  addHuman(id, name, avatar) {
+    const i = this.seats.findIndex(s => !s);
+    if (i < 0) return -1;
+    this.seats[i] = { type: 'human', id, name: name || `玩家${i + 1}`, avatar: avatar || '🙂', connected: true };
+    if (!this.host) this.host = id;
+    this.broadcastLobby();
+    return i;
+  }
+
+  addBot(difficulty) {
+    const i = this.seats.findIndex(s => !s);
+    if (i < 0) return -1;
+    const pool = BOT_PROFILES.filter(p => !this.usedProfiles.has(p.name));
+    const p = rand(pool.length ? pool : BOT_PROFILES);
+    this.usedProfiles.add(p.name);
+    this.seats[i] = { type: 'bot', name: p.name, avatar: p.avatar, profile: p, difficulty: difficulty || this.opts.difficulty || p.style };
+    this.broadcastLobby();
+    return i;
+  }
+
+  removeSeat(i) {
+    const s = this.seats[i];
+    if (!s || this.game) return;
+    if (s.type === 'bot') this.usedProfiles.delete(s.name);
+    this.seats[i] = null;
+    this.broadcastLobby();
+  }
+
+  seatOf(id) { return this.seats.findIndex(s => s?.type === 'human' && s.id === id); }
+  humans() { return this.seats.map((s, i) => (s?.type === 'human' ? i : -1)).filter(i => i >= 0); }
+  names() { return this.seats.map(s => s && { name: s.name, avatar: s.avatar, bot: s.type === 'bot', connected: s.connected !== false }); }
+
+  start() {
+    while (this.seats.some(s => !s)) this.addBot();
+    this.game = new Game({ variant: this.opts.variant, hands: this.opts.hands, fun: this.opts.fun, minFan: this.opts.minFan });
+    this.game.dealer = Math.floor(Math.random() * 4);
+    this.game.startHand();
+    this.step();
+  }
+
+  // 是否由電腦代打（電腦或斷線的真人）
+  isAuto(i) { const s = this.seats[i]; return s.type === 'bot' || s.connected === false; }
+
+  step() {
+    const g = this.game;
+    const events = g.takeLog();
+    this.reactToEvents(events);
+    clearTimeout(this.timer);
+    const pending = [0, 1, 2, 3].filter(i => g.actions(i).length);
+    const autoPending = pending.filter(i => this.isAuto(i));
+    const humanPending = pending.filter(i => !this.isAuto(i));
+    const fun = this.opts.fun || {};
+    let limit = (fun.speed ? 6 : this.opts.turnTime) * 1000;
+    if (g.phase === 'end') limit = 30000;
+    if (g.phase === 'exchange' || g.phase === 'dingque') limit = Math.max(limit, 20000);
+    if (g.phase === 'qiangjin') limit = Math.max(limit, 10000);
+    const startEvent = events.find(e => e.type === 'handStart');
+    const extra = startEvent ? (startEvent.event ? 4200 : 1400) : 0;
+    // 同一個決策點不重設倒數（電腦先回應時不會延長真人的時間）
+    const key = [g.handNo, g.phase, g.turn, g.claim?.tile?.id ?? '', g.turnCount?.join(), g.drawnId ?? '', humanPending.join()].join('|');
+    if (!humanPending.length) this.deadline = 0;
+    else if (key !== this.deadlineKey || !this.deadline) this.deadline = Date.now() + limit + extra;
+    this.deadlineKey = key;
+    this.broadcastState(events);
+
+    if (g.phase === 'end') {
+      // 電腦自動準備；所有真人按下一局或時間到
+      for (const i of autoPending) g.act(i, { type: 'next' });
+      if (g.allReady(this.humans().filter(i => !this.isAuto(i)))) {
+        this.timer = setTimeout(() => this.nextHand(), this.humans().length ? 400 : 2500);
+      } else this.timer = setTimeout(() => this.nextHand(), limit);
+      return;
+    }
+    if (autoPending.length) {
+      const i = autoPending[0];
+      let delay = this.botDelay * (0.7 + Math.random() * 0.6) + extra;
+      if (g.phase === 'claim') delay *= 0.6;
+      if (humanPending.length && g.phase === 'claim') delay = Math.min(delay, 500);
+      this.timer = setTimeout(() => {
+        const a = decide(g, i, this.seats[i].difficulty || 'normal');
+        if (a) g.act(i, a);
+        this.step();
+      }, delay);
+      return;
+    }
+    if (humanPending.length) {
+      this.timer = setTimeout(() => {
+        for (const i of humanPending) {
+          const acts = g.actions(i);
+          if (!acts.length) continue;
+          let a;
+          const pass = acts.find(x => x.type === 'pass');
+          const disc = acts.filter(x => x.type === 'discard');
+          if (pass) a = pass;
+          else if (disc.length) a = disc.find(x => x.id === g.drawnId) || disc[disc.length - 1];
+          else a = decide(g, i, 'normal');
+          g.act(i, a);
+        }
+        this.step();
+      }, this.deadline - Date.now());
+    }
+  }
+
+  nextHand() {
+    const g = this.game;
+    clearTimeout(this.timer);
+    if (g.over) {
+      const final = g.players.map((p, i) => ({ seat: i, points: p.points, name: this.seats[i].name, avatar: this.seats[i].avatar })).sort((a, b) => b.points - a.points);
+      for (const i of this.humans()) this.send(this.seats[i].id, { t: 'gameOver', final });
+      this.game = null;
+      this.broadcastLobby();
+      return;
+    }
+    g.startHand();
+    this.step();
+  }
+
+  broadcastState(events) {
+    const names = this.names();
+    for (const i of this.humans()) {
+      const s = this.seats[i];
+      if (s.connected === false) continue;
+      this.send(s.id, { t: 'state', view: this.game.view(i, names), events, timeLeft: this.deadline ? this.deadline - Date.now() : 0 });
+    }
+  }
+
+  reactToEvents(events) {
+    for (const e of events) {
+      if (e.type === 'win') {
+        for (const r of e.results) this.botSay(r.seat, 'win', 0.8);
+        if (e.from != null) this.botSay(e.from, 'lose', 0.6);
+      } else if (e.type === 'call' && ['pon', 'kan', 'chi'].includes(e.call)) this.botSay(e.seat, 'call', 0.25);
+      else if (e.type === 'riichi') this.botSay(e.seat, 'riichi', 0.6);
+    }
+  }
+
+  botSay(i, kind, p) {
+    const s = this.seats[i];
+    if (s?.type !== 'bot' || Math.random() > p) return;
+    const text = rand(s.profile.lines[kind] || ['…']);
+    setTimeout(() => this.broadcast({ t: 'chat', seat: i, name: s.name, avatar: s.avatar, text }), 700 + Math.random() * 800);
+  }
+
+  broadcast(msg) { for (const i of this.humans()) if (this.seats[i].connected !== false) this.send(this.seats[i].id, msg); }
+
+  handle(id, m) {
+    const i = this.seatOf(id);
+    if (m.t === 'addBot' && id === this.host && !this.game) return this.addBot(m.difficulty);
+    if (m.t === 'removeSeat' && id === this.host && !this.game) return this.removeSeat(m.seat);
+    if (m.t === 'setOpts' && id === this.host && !this.game) { this.opts = { ...this.opts, ...m.opts }; return this.broadcastLobby(); }
+    if (m.t === 'start' && id === this.host && !this.game) return this.start();
+    if (i < 0) return;
+    if (m.t === 'act' && this.game) {
+      if (this.game.act(i, m.action)) this.step();
+      else this.send(id, { t: 'error', msg: '這個動作現在不行' });
+    } else if (m.t === 'chat') {
+      this.broadcast({ t: 'chat', seat: i, name: this.seats[i].name, avatar: this.seats[i].avatar, text: String(m.text).slice(0, 80) });
+    } else if (m.t === 'emote') {
+      this.broadcast({ t: 'emote', seat: i, emoji: String(m.emoji).slice(0, 4), target: m.target });
+      // 被丟東西的電腦有時會回嘴
+      const tg = this.seats[m.target];
+      if (tg?.type === 'bot' && Math.random() < 0.5) setTimeout(() => this.broadcast({ t: 'emote', seat: m.target, emoji: rand(['😤', '🍅', '💢', '😂', '🌹']), target: i }), 900);
+    } else if (m.t === 'hint' && this.game) {
+      const h = hint(this.game, i);
+      this.send(id, { t: 'hint', id: h?.id ?? null });
+    }
+  }
+
+  disconnect(id) {
+    const i = this.seatOf(id);
+    if (i < 0) return;
+    if (!this.game) { this.seats[i] = null; if (this.host === id) this.host = this.seats.find(s => s?.type === 'human')?.id || null; this.broadcastLobby(); return; }
+    this.seats[i].connected = false;
+    this.broadcast({ t: 'chat', seat: i, name: '系統', avatar: '📢', text: `${this.seats[i].name} 斷線了，先由電腦代打` });
+    this.step();
+  }
+
+  reconnect(oldId, newId) {
+    const i = this.seatOf(oldId);
+    if (i < 0) return -1;
+    this.seats[i].id = newId;
+    this.seats[i].connected = true;
+    if (this.host === oldId) this.host = newId;
+    this.broadcast({ t: 'chat', seat: i, name: '系統', avatar: '📢', text: `${this.seats[i].name} 回來了` });
+    if (this.game) this.step(); else this.broadcastLobby();
+    return i;
+  }
+
+  destroy() { clearTimeout(this.timer); }
+}

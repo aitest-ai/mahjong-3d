@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>雀神大亂鬥 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🀄</text></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <!-- 大廳 -->
+  <section id="lobby" class="screen">
+    <div class="lobby-inner">
+      <header class="hero">
+        <div class="hero-tiles"><span>雀</span><span>神</span><span>大</span><span>亂</span><span>鬥</span></div>
+        <p>六種地方規則 × 技能卡 × 命運轉盤 × 真人連線，電腦補位隨時開打</p>
+      </header>
+
+      <div class="panel profile">
+        <label>暱稱 <input id="nameInput" maxlength="10" placeholder="輸入你的名字"></label>
+        <div class="avatars" id="avatarPick"></div>
+      </div>
+
+      <div class="panel">
+        <h2>① 選規則</h2>
+        <div class="variants" id="variantGrid"></div>
+      </div>
+
+      <div class="panel">
+        <h2>② 調整玩法</h2>
+        <div class="opts">
+          <label>長度
+            <select id="optHands">
+              <option value="1">快速（換莊就結束）</option>
+              <option value="4" selected>一圈（四莊）</option>
+              <option value="8">半莊（兩圈）</option>
+            </select>
+          </label>
+          <label>電腦強度
+            <select id="optDiff">
+              <option value="easy">新手</option>
+              <option value="normal" selected>普通</option>
+              <option value="hard">高手（會防守）</option>
+            </select>
+          </label>
+          <label id="minFanWrap" class="hidden">起糊番數
+            <select id="optMinFan"><option value="0">0 番（雞糊可胡）</option><option value="1">1 番</option><option value="3" selected>3 番</option></select>
+          </label>
+          <label>電腦速度
+            <select id="optSpeed"><option value="1100">慢</option><option value="650" selected>中</option><option value="300">快</option></select>
+          </label>
+        </div>
+        <div class="funs" id="funGrid"></div>
+      </div>
+
+      <div class="panel start">
+        <h2>③ 開打</h2>
+        <div class="start-row">
+          <button class="big primary" id="btnSolo">🎮 單機（和電腦打）</button>
+          <button class="big" id="btnCreate">🌐 開連線房間</button>
+          <div class="join">
+            <input id="codeInput" maxlength="4" placeholder="房號" autocomplete="off">
+            <button class="big" id="btnJoin">加入</button>
+          </div>
+        </div>
+        <div id="roomList" class="room-list"></div>
+        <p class="note" id="netNote"></p>
+      </div>
+      <footer class="foot">
+        <button class="link" id="btnRulesAll">📖 各地規則說明</button>
+        <button class="link" id="btnHowTo">❓ 怎麼操作</button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- 等待房 -->
+  <section id="waiting" class="screen hidden">
+    <div class="wait-inner panel">
+      <h2>房間 <span id="roomCode" class="code"></span></h2>
+      <p class="share">把房號或這個連結傳給朋友：<input id="shareLink" readonly><button id="btnCopy">複製</button></p>
+      <p id="waitRule" class="note"></p>
+      <div id="seatList" class="seat-list"></div>
+      <div class="wait-btns">
+        <button id="btnAddBot">＋ 加電腦</button>
+        <button id="btnStart" class="primary big">開始（空位自動補電腦）</button>
+        <button id="btnLeave">離開</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 遊戲 -->
+  <section id="game" class="screen hidden">
+    <canvas id="c3d"></canvas>
+    <div id="hud">
+      <div class="topbar">
+        <div id="info" class="info"></div>
+        <div class="top-btns">
+          <button id="btnView" title="重置視角">🎥</button>
+          <button id="btnSound" title="音效">🔊</button>
+          <button id="btnRules" title="規則">📖</button>
+          <button id="btnQuit" title="離開">🚪</button>
+        </div>
+      </div>
+      <div id="plates"></div>
+      <div id="banner" class="banner"></div>
+      <div id="special" class="special"></div>
+      <div id="coach" class="coach hidden"></div>
+      <div id="skillbar" class="skillbar"></div>
+      <div id="actionbar" class="actionbar"></div>
+      <div id="tip" class="tip"></div>
+      <div id="chat" class="chat collapsed">
+        <button id="chatToggle" class="chat-toggle">💬</button>
+        <div class="chat-body">
+          <div id="chatLog" class="chat-log"></div>
+          <div class="quick" id="quickPhrases"></div>
+          <form id="chatForm"><input id="chatInput" maxlength="60" placeholder="說點什麼…"><button>送出</button></form>
+        </div>
+      </div>
+      <div id="emoteMenu" class="emote-menu hidden"></div>
+    </div>
+  </section>
+
+  <div id="modal" class="modal hidden"><div class="modal-card"><button class="modal-x" id="modalX">✕</button><div id="modalBody"></div></div></div>
+  <div id="wheel" class="wheel hidden"><canvas id="wheelCanvas" width="420" height="420"></canvas><div id="wheelText"></div></div>
+  <div id="toasts" class="toasts"></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

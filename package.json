@@ -1,0 +1,22 @@
+{
+  "name": "mahjong-3d",
+  "version": "1.0.0",
+  "description": "雀神大亂鬥 3D：多地規則 3D 網頁麻將，支援連線與電腦玩家",
+  "type": "module",
+  "main": "server/server.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "start": "node server/server.js",
+    "sim": "node test/sim.mjs",
+    "build": "node scripts/build-static.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.2"
+  }
+}
