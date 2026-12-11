@@ -3,6 +3,7 @@ import { dailyPuzzles, advancedPuzzles, todayStr, dateSeed } from '../shared/puz
 import { VARIANTS } from '../shared/variants.js';
 import { tileName } from '../shared/tiles.js';
 import { tileImg } from './textures.js';
+import { addCoins } from './wallet.js';
 
 const KEY = 'mj.daily.v1';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -104,7 +105,7 @@ export function openDaily({ openModal, toast, startDailyGame }) {
     openModal(`<div class="daily"><h2>🧩 第 ${i + 1} / ${puzzles.length} 題</h2>
       <p>${p.size} 張手牌，門清、沒有副露。<b>打哪一張最好？</b>（以進張數最多為準，不考慮役和番；${p.size === 14 ? '七對也算一種做法' : '台式十六張'}）</p>
       ${handHTML(p, true)}</div>`);
-    document.querySelectorAll('.dhand .dt').forEach(b => { b.onclick = () => { rec.answers[i] = b.dataset.c; save(d); review(i); }; });
+    document.querySelectorAll('.dhand .dt').forEach(b => { b.onclick = () => { rec.answers[i] = b.dataset.c; save(d); if (b.dataset.c === p.answer) addCoins(5, `daily:${date}:${i}`); review(i); }; });
   }
 
   function review(i) {
@@ -137,7 +138,7 @@ export function openDaily({ openModal, toast, startDailyGame }) {
     const p = adv[i];
     openModal(`<div class="daily"><h2>🎯 進階第 ${i + 1} / ${adv.length} 題　<small>${VN[p.variant]}</small></h2>
       <p>${advPrompt(p)}</p>${meldHTML(p)}${handHTML(p, true)}<p class="note">以放槍胡牌計算；沒有寶牌、不是第一巡、你是閒家、東風場北家。</p></div>`);
-    document.querySelectorAll('.dhand .dt').forEach(b => { b.onclick = () => { rec.adv[i] = b.dataset.c; save(d); reviewAdv(i); }; });
+    document.querySelectorAll('.dhand .dt').forEach(b => { b.onclick = () => { rec.adv[i] = b.dataset.c; save(d); if (b.dataset.c === p.answer) addCoins(8, `adv:${date}:${i}`); reviewAdv(i); }; });
   }
 
   function reviewAdv(i) {

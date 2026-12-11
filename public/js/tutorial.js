@@ -6,6 +6,7 @@ import { VARIANTS } from '../shared/variants.js';
 import { Game } from '../shared/game.js';
 import { scoreWin } from '../shared/scoring.js';
 import { tileImg } from './textures.js';
+import { addCoins } from './wallet.js';
 
 const KEY = 'mj.tutorial.v1';
 const R13 = { setsNeeded: 4, sevenPairs: true, kokushi: false, wildCodes: [] };
@@ -421,6 +422,7 @@ export function openTutorial({ openModal, toast, startPractice }) {
     document.querySelector('#tutNext').onclick = () => {
       if (!last) { q++; ask(); return; }
       if (!prog.done.includes(l.id)) { prog.done.push(l.id); saveP(prog); }
+      addCoins(20, 'tut:' + l.id);
       if (!endOfSection) { L++; q = 0; showIntro(); return; }
       if (l.adv) finishAdv(); else finish();
     };

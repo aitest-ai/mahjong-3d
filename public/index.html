@@ -30,7 +30,8 @@
             <span class="xpbar"><i id="pcXp"></i></span><small class="pxp" id="pcXpText">Lv.1</small></span>
         </button>
         <div class="pstats" id="pcStats"></div>
-        <div class="home-btns"><button id="btnSoundHome" title="音效">🔊</button><button id="btnHowTo" title="怎麼操作與設定">⚙️</button></div>
+        <button class="coins" id="coinBox" title="金幣：打牌、做題目、每日登入都會得到，可以在商店換外觀">🪙 <b id="coinNum">0</b></button>
+        <div class="home-btns"><button id="btnBgm" title="背景音樂">🎵</button><button id="btnSoundHome" title="音效">🔊</button><button id="btnHowTo" title="怎麼操作與設定">⚙️</button></div>
         <div class="profile-pop hidden" id="profileBox">
           <label>暱稱 <input id="nameInput" maxlength="10" placeholder="輸入你的名字"></label>
           <div class="avatars" id="avatarPick"></div>
@@ -52,6 +53,8 @@
           <button class="mbtn" id="btnPractice"><span class="mi">🧠</span><span><b>何切練習</b><small id="practiceBadge">不限題數</small></span></button>
           <button class="mbtn tut-btn" id="btnTutorial"><span class="mi">🎓</span><span><b>新手教學</b><small id="tutBadge">10 分鐘學會</small></span></button>
           <button class="mbtn" id="btnStats"><span class="mi">📊</span><span><b>戰績成就</b><small id="statsBadge">勝率、成就</small></span></button>
+          <button class="mbtn shop-btn" id="btnShop"><span class="mi">🛍️</span><span><b>商店</b><small id="shopBadge">牌背、桌布、頭像框</small></span></button>
+          <button class="mbtn" id="btnLogin"><span class="mi">🎁</span><span><b>每日登入</b><small id="loginBadge">連續登入獎勵更多</small></span></button>
         </div>
         <div class="menu-foot"><button class="link" id="btnRulesAll">📖 各地規則說明</button></div>
       </nav>
@@ -155,6 +158,7 @@
           <button id="btnSound" title="音效">🔊</button>
           <button id="btnRules" title="規則">📖</button>
           <button id="btnStatsIn" title="戰績">📊</button>
+          <button id="btnBgmIn" title="背景音樂">🎵</button>
           <button id="btnQuit" title="離開">🚪</button>
         </div>
       </div>
@@ -192,6 +196,14 @@
   <div id="modal" class="modal hidden"><div class="modal-card"><button class="modal-x" id="modalX">✕</button><div id="modalBody"></div></div></div>
   <div id="wheel" class="wheel hidden"><canvas id="wheelCanvas" width="420" height="420"></canvas><div id="wheelText"></div></div>
   <div id="toasts" class="toasts"></div>
+  <div id="coinPop" class="coin-pop"></div>
+  <div id="splash" class="splash hidden">
+    <div class="splash-glow"></div>
+    <div class="splash-logo hero-tiles"><span>雀</span><span>神</span><span>大</span><span>亂</span><span>鬥</span></div>
+    <p class="splash-sub">MAHJONG・3D</p>
+    <p class="splash-tap">— 點擊任意處開始 —</p>
+    <p class="splash-foot">七種地方規則・電腦對手・真人連線</p>
+  </div>
 </div>
 <script type="module" src="js/main.js"></script>
 </body>

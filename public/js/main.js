@@ -1,6 +1,7 @@
 import { TableScene } from './scene.js';
 import { tileImg } from './textures.js';
-import { sfx, say, audio } from './audio.js';
+import { sfx, say, audio, bgm, jingle } from './audio.js';
+import { wallet, addCoins, claimLogin, onWallet, SHOP, buy, equip, owns, equipped } from './wallet.js';
 import { VARIANTS, FUN_MODES, WHEEL_EVENTS, SKILLS, buildRules } from '../shared/variants.js';
 import { evaluateDiscards, grade, VERDICT } from '../shared/review.js';
 import { tileName, idx, sortTiles } from '../shared/tiles.js';
@@ -29,7 +30,8 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式 */ } },
 };
 
-const AVATARS = ['🙂', '😎', '🐼', '🐯', '🦊', '🐸', '🐙', '🦄', '👻', '🤠', '🧙', '👸'];
+const BASE_AVATARS = ['🙂', '😎', '🐼', '🐯', '🦊', '🐸', '🐙', '🦄', '👻', '🤠', '🧙', '👸'];
+const avatarList = () => BASE_AVATARS.concat(SHOP.avatar.items.filter(it => owns('avatar', it.id)).map(it => it.id));
 const WIND_CN = { z1: '東', z2: '南', z3: '西', z4: '北' };
 const SUIT_CN = { m: '萬', p: '筒', s: '條' };
 const QUICK = ['快一點啦～', '這張我要！', '等等我要胡了', '你很會喔', '手氣不錯', '我聽牌了（騙你的）', '哈哈哈', '再來一把'];
@@ -63,7 +65,7 @@ store.set('mj.token', S.token);
 function initLobby() {
   $('#nameInput').value = S.profile.name;
   $('#nameInput').oninput = e => { S.profile.name = e.target.value.trim(); store.set('mj.profile', S.profile); refreshHome(); };
-  $('#avatarPick').innerHTML = AVATARS.map(a => `<button data-a="${a}" class="${a === S.profile.avatar ? 'on' : ''}">${a}</button>`).join('');
+  $('#avatarPick').innerHTML = avatarList().map(a => `<button data-a="${a}" class="${a === S.profile.avatar ? 'on' : ''}">${a}</button>`).join('');
   $('#avatarPick').onclick = e => {
     const a = e.target.closest('button')?.dataset.a; if (!a) return;
     S.profile.avatar = a; store.set('mj.profile', S.profile); refreshHome();
@@ -153,6 +155,13 @@ function refreshHome() {
   if (!$('#pcard')) return;
   const L = playerLevel();
   $('#pcAvatar').textContent = S.profile.avatar || '🙂';
+  const eq = equipped();
+  $('#pcAvatar').style.boxShadow = eq.frame.css === 'none' ? '' : eq.frame.css;
+  $('#coinNum').textContent = wallet().coins.toLocaleString();
+  const lw = wallet().login;
+  $('#loginBadge').textContent = lw.last === todayStr() ? `✔ 已領，連續 ${lw.streak} 天` : '🎁 今天的獎勵還沒領';
+  $('#loginBadge').className = lw.last === todayStr() ? 'badge-done' : 'badge-new';
+  $('#shopBadge').textContent = `${wallet().owned.length} 件收藏・牌背、桌布、頭像框`;
   $('#pcName').textContent = S.profile.name || '點我取名字';
   $('#pcTitle').textContent = `Lv.${L.lv}　${L.title}`;
   $('#pcXp').style.width = Math.min(100, Math.round(L.cur / L.span * 100)) + '%';
@@ -173,7 +182,114 @@ function refreshHome() {
   $('#statsBadge').textContent = st.hands ? `${st.games} 場・${st.hands} 局` : '勝率、牌效率、成就';
 }
 
+// ---- 音樂、金幣、商店、登入、開場 ----
+function toggleBgm() {
+  const on = !store.get('mj.bgm', true);
+  store.set('mj.bgm', on); bgm(on);
+  for (const id of ['#btnBgm', '#btnBgmIn']) { const b = $(id); if (b) b.style.opacity = on ? 1 : .4; }
+  toast(on ? '🎵 背景音樂開' : '🎵 背景音樂關');
+}
+
+function coinPop(n) {
+  if (!n) return;
+  const d = document.createElement('span');
+  d.textContent = (n > 0 ? '+' : '') + n + ' 🪙';
+  if (n < 0) d.style.color = '#ff8a80';
+  $('#coinPop').append(d);
+  setTimeout(() => d.remove(), 1700);
+  const box = $('#coinBox'); if (box) { box.classList.remove('bump'); void box.offsetWidth; box.classList.add('bump'); }
+  if (n > 0) jingle('coin');
+}
+
+function applyCosmetics() {
+  const eq = equipped();
+  scene.setCosmetics({ back: eq.back.color, felt: eq.felt.color });
+}
+
+function showShop(cat = 'back') {
+  const w = wallet();
+  const c = SHOP[cat];
+  const items = c.items.map(it => {
+    const has = w.owned.includes(`${cat}:${it.id}`);
+    const on = cat === 'avatar' ? S.profile.avatar === it.id : w.equip[cat] === it.id;
+    const hex = v => '#' + v.toString(16).padStart(6, '0');
+    const sw = cat === 'back' ? `<div class="sw" style="background:${it.color == null ? it.swatch : `linear-gradient(160deg, #f4efe0 0 38%, ${hex(it.color)} 38%)`}"></div>`
+      : cat === 'felt' ? `<div class="sw felt" style="background:radial-gradient(ellipse, ${it.color}, #000 140%)"></div>`
+      : cat === 'frame' ? `<div class="sw av" style="box-shadow:${it.css === 'none' ? 'none' : it.css}">${esc(S.profile.avatar || '🙂')}</div>`
+      : `<div class="sw av">${it.id}</div>`;
+    const btn = on ? '<button disabled>使用中</button>' : has ? `<button data-eq="${it.id}">${cat === 'avatar' ? '換上' : '使用'}</button>` : `<button class="primary" data-buy="${it.id}" ${w.coins < it.price ? 'disabled' : ''}>🪙 ${it.price}</button>`;
+    return `<div class="sitem ${on ? 'eq' : ''}">${sw}<b>${esc(it.name)}</b>${has ? '<small>已擁有</small>' : `<small class="price">🪙 ${it.price}</small>`}${btn}</div>`;
+  }).join('');
+  openModal(`<h2>🛍️ 商店　<small>🪙 ${w.coins.toLocaleString()}</small></h2>
+    <p class="note">金幣靠打牌、做每日題目、練習、教學和每日登入取得，只能換外觀，不影響輸贏。</p>
+    <div class="shop-tabs">${Object.entries(SHOP).map(([k, v]) => `<button data-tab="${k}" class="${k === cat ? 'on' : ''}">${v.name}</button>`).join('')}</div>
+    <div class="shop-grid">${items}</div>`);
+  $('#modalBody').onclick = e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.tab) { showShop(t.dataset.tab); return; }
+    if (t.dataset.buy) {
+      const r = buy(cat, t.dataset.buy);
+      if (!r.ok) { toast(r.msg); return; }
+      sfx('win'); toast('購買成功！');
+      if (cat === 'avatar') { S.profile.avatar = t.dataset.buy; store.set('mj.profile', S.profile); } else equip(cat, t.dataset.buy);
+      applyCosmetics(); refreshHome(); renderAvatarPick(); showShop(cat); return;
+    }
+    if (t.dataset.eq) {
+      if (cat === 'avatar') { S.profile.avatar = t.dataset.eq; store.set('mj.profile', S.profile); } else equip(cat, t.dataset.eq);
+      sfx('draw'); applyCosmetics(); refreshHome(); renderAvatarPick(); showShop(cat);
+    }
+  };
+}
+
+function renderAvatarPick() {
+  $('#avatarPick').innerHTML = avatarList().map(a => `<button data-a="${a}" class="${a === S.profile.avatar ? 'on' : ''}">${a}</button>`).join('');
+}
+
+function showLogin(res) {
+  const w = wallet();
+  const day = res ? res.day : ((w.login.streak - 1) % 7) + 1;
+  const amounts = [30, 40, 50, 60, 80, 100, 200];
+  openModal(`<h2>🎁 每日登入獎勵</h2>
+    <p>${res ? `今天領到 <b style="color:#ffd54f">🪙 ${res.amount}</b>！` : '今天已經領過了，明天再來。'}連續登入 <b>${w.login.streak}</b> 天，第 7 天有大獎。</p>
+    <div class="login-days">${amounts.map((a, i) => `<div class="${i + 1 < day ? 'got' : i + 1 === day ? 'today' : ''}">第${i + 1}天<b>${a}</b>${i + 1 < day || (i + 1 === day) ? '✔' : ''}</div>`).join('')}</div>
+    <p><button class="primary big" id="loginOk">好耶！</button></p>`);
+  $('#loginOk').onclick = closeModal;
+  if (res) { jingle('levelup'); }
+}
+
+function showSplash() {
+  const sp = $('#splash');
+  let seen = false;
+  try { seen = sessionStorage.getItem('mj.splash') === '1'; } catch { /* 忽略 */ }
+  const afterStart = () => {
+    const res = claimLogin();
+    refreshHome();
+    if (res) setTimeout(() => showLogin(res), 400);
+  };
+  if (seen) { afterStart(); return; }
+  sp.classList.remove('hidden');
+  sp.onclick = () => {
+    try { sessionStorage.setItem('mj.splash', '1'); } catch { /* 忽略 */ }
+    jingle('start');
+    if (store.get('mj.bgm', true)) bgm(true);
+    sp.classList.add('out');
+    setTimeout(() => sp.remove(), 700);
+    afterStart();
+  };
+}
+
 function initMenu() {
+  onWallet((w, gain) => { if ($('#coinNum')) $('#coinNum').textContent = w.coins.toLocaleString(); if (gain) coinPop(gain); });
+  applyCosmetics();
+  $('#btnShop').onclick = () => showShop();
+  $('#coinBox').onclick = () => showShop();
+  $('#btnLogin').onclick = () => { const r = claimLogin(); refreshHome(); showLogin(r); };
+  $('#btnBgm').onclick = () => toggleBgm();
+  const bOn = store.get('mj.bgm', true);
+  for (const id of ['#btnBgm', '#btnBgmIn']) { const b = $(id); if (b) b.style.opacity = bOn ? 1 : .4; }
+  // 已經看過開場（同一個分頁重新整理）：第一次點畫面時再開音樂
+  addEventListener('pointerdown', () => { if (store.get('mj.bgm', true)) bgm(true); }, { once: true });
+  showSplash();
   // 記住上次的設定（快速開始用）
   const saved = store.get('mj.opts', {});
   for (const id of OPT_IDS) {
@@ -377,7 +493,7 @@ function renderRoomList(list) {
 
 function renderWaiting() {
   const R = S.lobby; if (!R) return;
-  $('#roomCode').textContent = R.code;
+  $('#roomCode').innerHTML = `<span class="room-code-tiles">${[...R.code].map(ch => `<span>${ch}</span>`).join('')}</span>`;
   $('#shareLink').value = `${location.origin}${location.pathname}?room=${R.code}`;
   const v = VARIANTS[R.opts.variant];
   const funs = Object.keys(R.opts.fun || {}).filter(k => R.opts.fun[k]).map(k => FUN_MODES[k].name).join('、') || '無';
@@ -385,7 +501,7 @@ function renderWaiting() {
   const isHost = R.host === S.token;
   $('#seatList').innerHTML = R.seats.map((s, i) => s
     ? `<div class="seat"><span class="av">${s.avatar}</span><div><b>${esc(s.name)}</b><small>${s.bot ? '電腦・' + ({ easy: '新手', normal: '普通', hard: '高手' }[s.difficulty] || '') + (TRAITS[s.trait] ? `・${TRAITS[s.trait].icon}${TRAITS[s.trait].name}` : '') : i === S.mySeat ? '你' : '玩家'}</small></div>${isHost && s.bot ? `<button data-rm="${i}">移除</button>` : ''}</div>`
-    : `<div class="seat"><span class="av">🪑</span><div><b>空位</b><small>等人加入，或開始時補電腦</small></div></div>`).join('');
+    : `<div class="seat empty"><span class="av">🪑</span><div><b>空位</b><small>等人加入，或開始時補電腦</small></div></div>`).join('');
   $('#seatList').onclick = e => { const i = e.target.dataset.rm; if (i != null) send({ t: 'removeSeat', seat: +i }); };
   $('#spectList').textContent = R.spectators?.length ? `👀 觀眾：${R.spectators.map(x => x.avatar + x.name).join('、')}` : '';
   if (S.spectator) $('#waitRule').textContent += '｜你是觀眾';
@@ -655,7 +771,7 @@ function handleEvents(events, v, prev) {
     switch (e.type) {
       case 'handStart':
         S.resultShownFor = 0;
-        if (e.handNo === 1 || !S.gameKey) { S.gameKey = `${Date.now()}`; S.review = {}; }
+        if (e.handNo === 1 || !S.gameKey) { S.gameKey = `${Date.now()}`; S.review = {}; S.gameWins = 0; S.lvAtStart = playerLevel(); }
         banner(`第 ${e.handNo} 局`);
         if (e.event) setTimeout(() => spinWheel(e.event), 900);
         break;
@@ -691,6 +807,9 @@ function handleEvents(events, v, prev) {
         if (!v.spectator && !S.recorded.has(key)) {
           S.recorded.add(key);
           achToast(recordHand({ variant: v.variant, seat: v.seat, results: e.results, deltas: e.deltas, draw: e.draw, gameKey: S.gameKey }));
+          const mineWins = e.results.filter(r => r.seat === v.seat).length;
+          S.gameWins = (S.gameWins || 0) + mineWins;
+          if (mineWins) addCoins(10 * mineWins, `win:${S.gameKey}:${v.handNo}`);
           const rv = S.review[v.handNo] || [];
           if (rv.length) recordEfficiency(rv.reduce((x, r) => x + r.ratio, 0), rv.length);
         }
@@ -819,6 +938,30 @@ function showGameOver(final) {
     achToast(recordGame({ variant: S.view.variant, seat: S.view.seat, final, gameKey: S.gameKey, players: final.filter(f => f.seat !== S.view.seat).map(f => f.name) }));
   }
   const medal = ['🥇', '🥈', '🥉', '🎗️'];
+  // 獎勵：金幣（名次＋胡牌次數）與經驗、升級
+  let rewardHTML = '';
+  if (!S.spectator && S.view) {
+    const place = final.findIndex(f => f.seat === S.view.seat);
+    if (!S.rewardShown?.[S.gameKey]) {
+      const coins = 50 + [100, 60, 30, 10][place] + (S.gameWins || 0) * 10;
+      const got = addCoins(coins, 'game:' + S.gameKey);
+      const after = playerLevel(), before = S.lvAtStart || after;
+      S.rewardShown = { ...(S.rewardShown || {}), [S.gameKey]: { got, before, after } };
+    }
+    const r = S.rewardShown[S.gameKey];
+    const up = r.after.lv > r.before.lv;
+    rewardHTML = `<div class="reward"><div class="rcoins">🪙 +<span id="rwCoins">0</span></div>
+      <div class="rxp"><small>經驗 +${Math.max(0, r.after.xp - r.before.xp)}　Lv.${r.after.lv} ${r.after.title}</small><span class="xpbar"><i id="rwXp" style="width:${up ? 0 : Math.round(r.before.cur / r.before.span * 100)}%"></i></span></div>
+      ${up ? `<div class="lvup">升級！Lv.${r.after.lv}</div>${r.after.title !== r.before.title ? `<small>新稱號：${r.after.title}</small>` : ''}` : ''}</div>`;
+    setTimeout(() => {
+      const el = $('#rwCoins'); if (!el) return;
+      let n = 0; const target = r.got; const step = Math.max(1, Math.ceil(target / 30));
+      const iv = setInterval(() => { n = Math.min(target, n + step); el.textContent = n; if (n >= target) clearInterval(iv); }, 30);
+      const xp = $('#rwXp'); if (xp) xp.style.width = Math.min(100, Math.round(r.after.cur / r.after.span * 100)) + '%';
+      if (up && !r.celebrated) { r.celebrated = true; jingle('levelup'); scene.confetti(260); }
+      else if (target) jingle('coin');
+    }, 300);
+  }
   let dailyLine = '';
   if (S.daily && !S.spectator && S.view) {
     const place = final.findIndex(f => f.seat === S.view.seat) + 1;
@@ -829,7 +972,7 @@ function showGameOver(final) {
     S.dailyShare = dailyShareAfterGame(S.daily, S.view.variant, pts, place);
     dailyLine = `<p>📅 每日牌局：這次 ${pts.toLocaleString()} 分，今天最佳 ${rec.best.toLocaleString()} 分。<button id="btnDailyShare">📋 複製成績</button></p>`;
   }
-  const html = `<h2>最終排名</h2>${dailyLine}<table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
+  const html = `<h2>最終排名</h2>${rewardHTML}${dailyLine}<table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
     <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnLastReplay">🎬 回放最後一局</button>${S.review[S.lastHandNo]?.length && !S.spectator ? ' <button class="big" id="btnLastReview">📋 最後一局檢討</button>' : ''} <button class="big" id="btnBack">回大廳</button>`;
   openModal(html, false);
   if (!S.spectator && final[0].seat === S.view?.seat) { scene.confetti(400); say('恭喜你拿第一'); }
@@ -976,7 +1119,7 @@ function flyEmote(from, to, emoji) {
 }
 
 // ================= 視窗與說明 =================
-function openModal(html, closable = true) { $('#modalBody').innerHTML = html; $('#modalX').classList.toggle('hidden', !closable); $('#modal').classList.remove('hidden'); }
+function openModal(html, closable = true) { $('#modalBody').onclick = null; $('#modalBody').innerHTML = html; $('#modalX').classList.toggle('hidden', !closable); $('#modal').classList.remove('hidden'); }
 function closeModal() { $('#modal').classList.add('hidden'); }
 $('#modalX').onclick = closeModal;
 
@@ -1050,7 +1193,8 @@ function quit() {
 
 // ================= 其他按鈕 =================
 $('#btnView').onclick = () => scene.resetCamera();
-$('#btnSound').onclick = e => { audio.muted = !audio.muted; e.target.textContent = audio.muted ? '🔇' : '🔊'; };
+$('#btnSound').onclick = e => { audio.muted = !audio.muted; e.target.textContent = audio.muted ? '🔇' : '🔊'; bgm(store.get('mj.bgm', true)); };
+$('#btnBgmIn').onclick = () => toggleBgm();
 $('#btnRules').onclick = () => showRules(S.view?.variant || S.variant);
 $('#btnStatsIn').onclick = showStats;
 $('#btnQuit').onclick = () => { if (confirm('確定離開這局？')) quit(); };

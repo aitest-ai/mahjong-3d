@@ -321,3 +321,54 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 .vcard:hover .vtile, .vcard.on .vtile { transform: rotate(-4deg) scale(1.08); }
 .vcard.on { box-shadow: 0 0 0 3px rgba(244, 197, 66, .25), 0 0 26px rgba(244, 197, 66, .35); }
 .vcard.on::after { content: '✔ 已選'; position: absolute; bottom: 10px; right: 12px; font-size: 12px; color: #2a1a05; background: var(--gold); border-radius: 8px; padding: 1px 8px; font-weight: 700; }
+
+/* 金幣、商店、獎勵 */
+.coins { background: linear-gradient(180deg, #3a2a10, #1f160a); border: 2px solid #c9a227; border-radius: 20px; padding: 6px 14px; font-size: 16px; box-shadow: 0 3px 0 #5a4310; }
+.coins b { color: #ffd54f; font-variant-numeric: tabular-nums; }
+.coins.bump { animation: coinBump .5s; }
+@keyframes coinBump { 30% { transform: scale(1.25); box-shadow: 0 0 22px #ffd54f; } }
+.coin-pop { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 60; pointer-events: none; }
+.coin-pop span { display: block; font-size: 22px; font-weight: 900; color: #ffd54f; text-shadow: 0 2px 0 #6b4a00, 0 0 12px rgba(255, 200, 0, .8); animation: coinUp 1.6s forwards; }
+@keyframes coinUp { 0% { opacity: 0; transform: translateY(20px) scale(.6); } 20% { opacity: 1; transform: translateY(0) scale(1.15); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-40px); } }
+.mbtn.shop-btn { border-color: rgba(255, 171, 64, .6); }
+.shop-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.shop-tabs button.on { background: var(--gold); color: #2a1a05; font-weight: 700; }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.sitem { background: #2c2015; border: 2px solid transparent; border-radius: 14px; padding: 10px; text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.sitem.eq { border-color: var(--gold); box-shadow: 0 0 16px rgba(244, 197, 66, .35); }
+.sw { width: 64px; height: 84px; border-radius: 8px; box-shadow: 0 4px 0 rgba(0, 0, 0, .4); }
+.sw.felt { width: 100px; height: 64px; border-radius: 10px; }
+.sw.av { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 36px; background: radial-gradient(circle, #ffe9a8, #c9a227); }
+.sitem small { color: var(--muted); } .sitem .price { color: #ffd54f; font-weight: 700; }
+.sitem button { width: 100%; padding: 5px; }
+.reward { text-align: center; background: radial-gradient(ellipse at top, rgba(255, 213, 79, .18), transparent 70%); border-radius: 14px; padding: 8px 0 12px; margin-bottom: 8px; }
+.reward .rcoins { font-size: 34px; font-weight: 900; color: #ffd54f; text-shadow: 0 3px 0 #6b4a00; }
+.reward .rxp { margin: 6px auto; width: min(360px, 90%); }
+.reward .rxp .xpbar { height: 14px; }
+.reward .lvup { font-family: "Noto Serif TC", serif; font-size: 36px; font-weight: 900; color: #fff; text-shadow: 0 0 20px #ffca28, 0 3px 0 #b26a00; animation: lvup 1s; }
+@keyframes lvup { 0% { transform: scale(3); opacity: 0; } 60% { transform: scale(.9); opacity: 1; } 100% { transform: scale(1); } }
+.login-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 12px 0; }
+.login-days div { background: #2c2015; border-radius: 10px; padding: 8px 2px; text-align: center; font-size: 12px; border: 2px solid transparent; }
+.login-days div b { display: block; font-size: 16px; color: #ffd54f; }
+.login-days div.got { opacity: .5; } .login-days div.today { border-color: var(--gold); box-shadow: 0 0 14px rgba(244, 197, 66, .5); opacity: 1; animation: pop .4s; }
+
+/* 開場畫面 */
+.splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; background: radial-gradient(ellipse at center, #2a1a0a 0%, #0b0604 75%); transition: opacity .6s; }
+.splash.out { opacity: 0; pointer-events: none; }
+.splash-glow { position: absolute; width: 70vmin; height: 70vmin; border-radius: 50%; background: radial-gradient(circle, rgba(255, 196, 60, .35), transparent 65%); animation: glow 3s ease-in-out infinite; }
+@keyframes glow { 50% { transform: scale(1.15); opacity: .7; } }
+.splash-logo span { width: 1.25em; height: 1.65em; font-size: clamp(42px, 10vw, 96px); animation: dropIn .7s cubic-bezier(.3, 1.6, .5, 1) backwards, bob 3s ease-in-out 1s infinite; }
+.splash-logo span:nth-child(1) { animation-delay: .1s, 1s; } .splash-logo span:nth-child(2) { animation-delay: .25s, 1.2s; } .splash-logo span:nth-child(3) { animation-delay: .4s, 1.4s; } .splash-logo span:nth-child(4) { animation-delay: .55s, 1.6s; } .splash-logo span:nth-child(5) { animation-delay: .7s, 1.8s; }
+@keyframes dropIn { from { transform: translateY(-120vh) rotate(-30deg); } }
+.splash-sub { color: #ffd54f; letter-spacing: 12px; font-weight: 700; margin-top: 26px; text-shadow: 0 0 12px rgba(255, 200, 60, .6); z-index: 1; }
+.splash-tap { color: #fff; font-size: 18px; animation: blink 1.4s ease-in-out infinite; z-index: 1; margin-top: 30px; }
+@keyframes blink { 50% { opacity: .25; } }
+.splash-foot { position: absolute; bottom: 24px; color: var(--muted); font-size: 13px; }
+
+/* 等待房：遊戲風 */
+#waiting { background: radial-gradient(ellipse at 50% 30%, #1f6b45, #0b2418 75%); }
+.room-code-tiles { display: inline-flex; gap: 6px; vertical-align: middle; }
+.room-code-tiles span { width: 1.2em; height: 1.6em; display: grid; place-items: center; font-size: 32px; font-weight: 900; background: linear-gradient(180deg, #fffaf0, #e9dfc8); color: #b71c1c; border-radius: 8px; box-shadow: 0 5px 0 #1f7a4d, 0 8px 14px rgba(0, 0, 0, .4); font-family: "Noto Sans TC", sans-serif; }
+.seat { background: linear-gradient(180deg, rgba(58, 42, 26, .95), rgba(30, 21, 13, .95)); border: 2px solid rgba(255, 220, 150, .3); border-radius: 16px; min-height: 76px; }
+.seat .av { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, #ffe9a8, #c9a227); font-size: 30px; flex: none; }
+.seat.empty { border-style: dashed; opacity: .7; } .seat.empty .av { background: rgba(255, 255, 255, .08); }

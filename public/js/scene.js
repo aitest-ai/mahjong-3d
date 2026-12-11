@@ -78,17 +78,13 @@ export class TableScene {
     lamp.position.set(0, 16, 0);
     S.add(lamp);
 
-    // 桌布
-    const c = document.createElement('canvas');
-    c.width = c.height = 512;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#1d6b45'; ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 9000; i++) { ctx.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * .05})`; ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); }
-    const g = ctx.createRadialGradient(256, 256, 60, 256, 256, 360);
-    g.addColorStop(0, 'rgba(255,255,255,.08)'); g.addColorStop(1, 'rgba(0,0,0,.35)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 512);
-    const felt = new THREE.CanvasTexture(c);
+    // 桌布（可在商店換顏色）
+    this.feltCanvas = document.createElement('canvas');
+    this.feltCanvas.width = this.feltCanvas.height = 512;
+    const felt = new THREE.CanvasTexture(this.feltCanvas);
     felt.colorSpace = THREE.SRGBColorSpace;
+    this.feltTex = felt;
+    this.paintFelt('#1d6b45');
     this.feltMat = new THREE.MeshStandardMaterial({ map: felt, roughness: 0.95 });
     const table = new THREE.Mesh(new THREE.BoxGeometry(30, 0.6, 30), this.feltMat);
     table.position.y = -0.3; table.receiveShadow = true;
@@ -152,9 +148,29 @@ export class TableScene {
     col.needsUpdate = true;
   }
 
+  paintFelt(color) {
+    if (this.feltColor === color) return;
+    this.feltColor = color;
+    const ctx = this.feltCanvas.getContext('2d');
+    ctx.fillStyle = color; ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 9000; i++) { ctx.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * .05})`; ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2); }
+    const g = ctx.createRadialGradient(256, 256, 60, 256, 256, 360);
+    g.addColorStop(0, 'rgba(255,255,255,.08)'); g.addColorStop(1, 'rgba(0,0,0,.35)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 512);
+    this.feltTex.needsUpdate = true;
+    this.dirty = true;
+  }
+
+  // 商店外觀：牌背顏色（null＝依規則）、桌布顏色
+  setCosmetics({ back = null, felt = '#1d6b45' } = {}) {
+    this.backOverride = back;
+    this.paintFelt(felt);
+    if (this.view) this.setVariant(this.view.variant);
+  }
+
   setVariant(v) {
-    const c = BACK_COLORS[v] ?? BACK_COLORS.taiwan;
-    if (c !== this.backColor) { this.backColor = c; this.paintBody(); }
+    const c = this.backOverride ?? BACK_COLORS[v] ?? BACK_COLORS.taiwan;
+    if (c !== this.backColor) { this.backColor = c; this.paintBody(); if (this.wallMat) this.wallMat.color.set(c); this.dirty = true; }
   }
 
   faceMat(code, red) {
