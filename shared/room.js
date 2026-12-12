@@ -82,6 +82,18 @@ export class Room {
   addBot(difficulty) {
     const i = this.seats.findIndex(s => !s);
     if (i < 0) return -1;
+    // 闖關模式可以指定對手（含 BOSS）
+    const custom = this.opts.botList?.[this.botListIdx || 0];
+    if (custom) {
+      this.botListIdx = (this.botListIdx || 0) + 1;
+      const lines = { ...BOT_PROFILES[2].lines, ...(custom.lines || {}) };
+      let name = custom.name;
+      if (this.usedProfiles.has(name)) name += ' Ⅱ';
+      this.usedProfiles.add(name);
+      this.seats[i] = { type: 'bot', name, avatar: custom.avatar, profile: { ...custom, lines }, trait: custom.trait || 'balanced', difficulty: custom.difficulty || difficulty || this.opts.difficulty || 'normal', boss: !!custom.boss };
+      this.broadcastLobby();
+      return i;
+    }
     const pool = BOT_PROFILES.filter(p => !this.usedProfiles.has(p.name));
     const p = rand(pool.length ? pool : BOT_PROFILES);
     this.usedProfiles.add(p.name);

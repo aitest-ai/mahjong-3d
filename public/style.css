@@ -372,3 +372,43 @@ input, select { font-family: inherit; font-size: 15px; background: #1d1611; colo
 .seat { background: linear-gradient(180deg, rgba(58, 42, 26, .95), rgba(30, 21, 13, .95)); border: 2px solid rgba(255, 220, 150, .3); border-radius: 16px; min-height: 76px; }
 .seat .av { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, #ffe9a8, #c9a227); font-size: 30px; flex: none; }
 .seat.empty { border-style: dashed; opacity: .7; } .seat.empty .av { background: rgba(255, 255, 255, .08); }
+
+/* 雀神之路、每日任務 */
+.mbtn.camp-btn { background: linear-gradient(180deg, #7b1f1f, #4a1010); border-color: #ff8a65; box-shadow: 0 6px 0 #2a0808, 0 12px 26px rgba(255, 90, 60, .25); }
+.mbtn.camp-btn:hover { background: linear-gradient(180deg, #942727, #5a1414); }
+.mbtn.camp-btn small { color: #ffccbc; }
+.quest-strip { display: flex; gap: 8px; align-items: stretch; padding: 8px; border-radius: 14px; background: rgba(0, 0, 0, .45); border: 1px solid var(--line); text-align: left; }
+.quest-strip .qs-title { font-weight: 900; color: var(--gold); white-space: nowrap; align-self: center; padding: 0 4px; }
+.quest-strip .qs { flex: 1; min-width: 0; font-size: 12px; }
+.quest-strip .qs span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qbar { display: block; height: 6px; background: rgba(255, 255, 255, .12); border-radius: 4px; overflow: hidden; margin-top: 3px; }
+.qbar i { display: block; height: 100%; background: linear-gradient(90deg, #66bb6a, #b2ff59); }
+.qs.done span { color: #b2ff59; } .qs.claim span { color: #ffd54f; font-weight: 700; }
+.qlist { display: flex; flex-direction: column; gap: 8px; }
+.qitem { display: flex; align-items: center; gap: 10px; background: #2c2015; border-radius: 12px; padding: 10px; }
+.qitem div { flex: 1; } .qitem .qbar { height: 10px; }
+.camp-ch { background: #241b14; border-radius: 14px; padding: 10px; margin-bottom: 10px; border: 1px solid var(--line); }
+.camp-ch.locked { opacity: .45; }
+.camp-ch-h { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+.camp-ic { font-size: 34px; } .camp-ch-h small { display: block; color: var(--muted); }
+.camp-stages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.camp-st { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 12px; background: linear-gradient(180deg, #3a2a1a, #21170e); border: 2px solid rgba(255, 220, 150, .3); }
+.camp-st.boss { border-color: #ff7043; background: linear-gradient(180deg, #4a1c12, #2a0f08); }
+.camp-st:disabled { cursor: default; }
+.camp-av { font-size: 26px; font-weight: 900; color: var(--gold); }
+.camp-stars { letter-spacing: 2px; }
+.boss-intro { display: flex; gap: 12px; align-items: center; background: radial-gradient(ellipse at left, rgba(255, 87, 34, .3), transparent 70%); border-radius: 14px; padding: 10px; }
+.boss-av { font-size: 64px; filter: drop-shadow(0 0 14px rgba(255, 87, 34, .8)); animation: bob 2s ease-in-out infinite; }
+.boss-intro p { margin: 4px 0 0; font-style: italic; }
+.camp-foes { display: flex; gap: 8px; flex-wrap: wrap; }
+.camp-foes div { background: #2c2015; border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; align-items: center; min-width: 110px; }
+.camp-foes span { font-size: 30px; } .camp-foes small { color: var(--muted); font-size: 11px; }
+.camp-goals { list-style: none; padding: 0; } .camp-goals li { padding: 4px 0; } .camp-goals li.done { color: #ffd54f; } .camp-goals small { color: var(--muted); }
+.camp-result { text-align: center; background: radial-gradient(ellipse at top, rgba(255, 112, 67, .2), transparent 70%); border-radius: 14px; padding: 8px; margin-bottom: 8px; }
+.camp-result .bigstars { font-size: 44px; letter-spacing: 6px; }
+.camp-result .bigstars span { display: inline-block; animation: starIn .5s backwards; }
+.camp-result .bigstars span:nth-child(2) { animation-delay: .35s; } .camp-result .bigstars span:nth-child(3) { animation-delay: .7s; }
+@keyframes starIn { from { transform: scale(3) rotate(-90deg); opacity: 0; } }
+.goal-bar { position: absolute; left: 10px; top: 150px; background: rgba(60, 10, 5, .82); border: 1px solid #ff8a65; border-radius: 12px; padding: 6px 10px; font-size: 12px; line-height: 1.7; max-width: 240px; pointer-events: none; }
+.goal-bar b { color: #ffab91; } .goal-bar .ok { color: #b2ff59; } .goal-bar .bad { color: #ef9a9a; text-decoration: line-through; }
+@media (max-width: 720px) { .goal-bar { top: auto; bottom: 120px; left: 6px; max-width: 46vw; font-size: 11px; } .quest-strip { flex-wrap: wrap; } .quest-strip .qs { flex-basis: 45%; } .camp-stages { gap: 4px; } .camp-st b { font-size: 12px; } }

@@ -3,6 +3,7 @@ import { practicePuzzle, advancedPuzzles } from '../shared/puzzle.js';
 import { tileName } from '../shared/tiles.js';
 import { tileImg } from './textures.js';
 import { addCoins } from './wallet.js';
+import { questEvent } from './quests.js';
 
 const KEY = 'mj.practice.v1';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -69,7 +70,7 @@ export function openPractice({ openModal }) {
     const p = cur;
     const ok = pick === p.answer || (!p.adv && (() => { const b = p.analysis[0], m = p.analysis.find(x => x.c === pick); return m && m.sh === b.sh && m.total === b.total; })());
     sessionN++; d.total++;
-    if (ok) { sessionOk++; d.correct++; streak++; if (streak > (d.best[mode] || 0)) d.best[mode] = streak; addCoins(streak % 5 === 0 ? 12 : 2); } else streak = 0;
+    if (ok) { sessionOk++; d.correct++; streak++; if (streak > (d.best[mode] || 0)) d.best[mode] = streak; addCoins(streak % 5 === 0 ? 12 : 2); questEvent('puzzle'); } else streak = 0;
     save(d);
     let table;
     if (p.adv) {

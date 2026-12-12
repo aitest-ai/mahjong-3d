@@ -13,6 +13,8 @@ import { openDaily, dailyGameOpts, recordDailyGame, dailyShareAfterGame } from '
 import { openTutorial, tutorialDone, tutorialStarted } from './tutorial.js';
 import { openPractice } from './practice.js';
 import { playerLevel } from './profile.js';
+import { openCampaign, stageOpts, stageById, finishStage, goalText, goalDone, totalStars } from './campaign.js';
+import { quests, questEvent, claimQuest, claimBonus, questDef, onQuest } from './quests.js';
 import { faceURL } from './textures.js';
 import { todayStr } from '../shared/puzzle.js';
 import { load as loadStats } from './stats.js';
@@ -180,6 +182,12 @@ function refreshHome() {
   tb.className = tutorialDone() ? 'badge-done' : '';
   const st = loadStats();
   $('#statsBadge').textContent = st.hands ? `${st.games} 場・${st.hands} 局` : '勝率、牌效率、成就';
+  $('#campBadge').textContent = totalStars() ? `⭐ ${totalStars()} / 63・七章闖關、挑戰各地 BOSS` : '七章闖關・挑戰各地 BOSS';
+  const qd = quests();
+  $('#questStrip').innerHTML = `<span class="qs-title">📜 今日任務</span>` + qd.items.map(it => {
+    const q = questDef(it.id), done = it.prog >= q.n;
+    return `<span class="qs ${it.claimed ? 'done' : done ? 'claim' : ''}"><span>${it.claimed ? '✔ ' : done ? '🎁 ' : ''}${q.text}</span><span class="qbar"><i style="width:${Math.round(it.prog / q.n * 100)}%"></i></span></span>`;
+  }).join('');
 }
 
 // ---- 音樂、金幣、商店、登入、開場 ----
@@ -278,7 +286,27 @@ function showSplash() {
   };
 }
 
+function showQuests() {
+  const d = quests();
+  const all = d.items.every(x => x.claimed);
+  openModal(`<h2>📜 今日任務</h2><p class="note">每天換三個任務，完成後領金幣；三個都領完再送 150。</p>
+    <div class="qlist">${d.items.map(it => {
+      const q = questDef(it.id), done = it.prog >= q.n;
+      return `<div class="qitem"><div><b>${q.text}</b><span class="qbar"><i style="width:${Math.round(it.prog / q.n * 100)}%"></i></span><small>${it.prog} / ${q.n}</small></div>
+        ${it.claimed ? '<button disabled>已領取</button>' : `<button class="primary" data-q="${it.id}" ${done ? '' : 'disabled'}>🪙 ${q.coins}</button>`}</div>`;
+    }).join('')}</div>
+    <p style="text-align:center">${d.bonus ? '✔ 全部完成獎勵已領取' : `<button class="primary big" id="qBonus" ${all ? '' : 'disabled'}>🎁 全部完成：🪙 150</button>`}</p>`);
+  $('#modalBody').onclick = e => {
+    const q = e.target.closest('[data-q]')?.dataset.q;
+    if (q) { claimQuest(q); showQuests(); refreshHome(); }
+    if (e.target.id === 'qBonus') { claimBonus(); jingle('levelup'); showQuests(); refreshHome(); }
+  };
+}
+
 function initMenu() {
+  $('#btnCampaign').onclick = () => openCampaign({ openModal, start: o => { closeModal(); startSolo(false, o); } });
+  $('#questStrip').onclick = showQuests;
+  onQuest(q => setTimeout(() => toast(`📜 任務完成：${q.text}（回主選單領 🪙 ${q.coins}）`, 4000), 900));
   onWallet((w, gain) => { if ($('#coinNum')) $('#coinNum').textContent = w.coins.toLocaleString(); if (gain) coinPop(gain); });
   applyCosmetics();
   $('#btnShop').onclick = () => showShop();
@@ -346,6 +374,7 @@ function startSolo(watch = false, override = null) {
   S.spectator = watch;
   S.watchBots = watch;
   S.daily = override?.daily || null;
+  S.campaign = override?.campaign || null;
   const opts = { ...gatherOpts(), ...(override || {}) };
   S.room = new Room({ code: 'SOLO', opts, send: (id, m) => setTimeout(() => onMsg(m), 0), botDelay: +$('#optSpeed').value });
   if (watch) {
@@ -543,6 +572,19 @@ function rerender() {
   scene.update(v, { disabled: myTurn || v.phase === 'exchange' ? disabled : new Set() });
   renderInfo(v); renderPlates(v); renderActions(v); renderSkills(v); renderCoach(v); renderSpecial(v);
   renderSpect(v);
+  renderGoals(v);
+}
+
+function renderGoals(v) {
+  const el = $('#goalBar');
+  const stg = S.campaign && !v.spectator && stageById(S.campaign);
+  if (!stg || !S.track) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const goals = [stg.st.clear, ...stg.st.stars];
+  el.innerHTML = `<b>🎯 ${esc(stg.st.name)}</b><br>` + goals.map((g, i) => {
+    const d = goalDone(g, S.track, false);
+    return `<span class="${d === true ? 'ok' : d === false && (g.t === 'noDeal') ? 'bad' : ''}">${i === 0 ? '過關' : '★'} ${goalText(g)}${d === true ? ' ✔' : ''}</span>`;
+  }).join('<br>');
 }
 
 function renderSpect(v) {
@@ -771,7 +813,15 @@ function handleEvents(events, v, prev) {
     switch (e.type) {
       case 'handStart':
         S.resultShownFor = 0;
-        if (e.handNo === 1 || !S.gameKey) { S.gameKey = `${Date.now()}`; S.review = {}; S.gameWins = 0; S.lvAtStart = playerLevel(); }
+        if (e.handNo === 1 || !S.gameKey) {
+          S.gameKey = `${Date.now()}`; S.review = {}; S.gameWins = 0; S.lvAtStart = playerLevel();
+          S.track = { wins: 0, tsumo: 0, dealIns: 0, items: new Set(), maxWin: 0, place: 4, points: 0 };
+          const stg = S.campaign && stageById(S.campaign);
+          if (stg?.st.boss) {
+            setTimeout(() => { banner('⚔️ BOSS 戰'); scene.bump(0.5); sfx('riichi'); }, 300);
+            setTimeout(() => addChat({ seat: v.seat === 0 ? 1 : 0, name: stg.st.bots[0].name, avatar: stg.st.bots[0].avatar, text: stg.st.bots[0].intro }), 1600);
+          }
+        }
         banner(`第 ${e.handNo} 局`);
         if (e.event) setTimeout(() => spinWheel(e.event), 900);
         break;
@@ -807,10 +857,22 @@ function handleEvents(events, v, prev) {
         if (!v.spectator && !S.recorded.has(key)) {
           S.recorded.add(key);
           achToast(recordHand({ variant: v.variant, seat: v.seat, results: e.results, deltas: e.deltas, draw: e.draw, gameKey: S.gameKey }));
-          const mineWins = e.results.filter(r => r.seat === v.seat).length;
+          const mine = e.results.filter(r => r.seat === v.seat);
+          if (S.track) {
+            S.track.wins += mine.length;
+            S.track.tsumo += mine.filter(r => r.tsumo).length;
+            S.track.dealIns += e.results.filter(r => !r.tsumo && r.from === v.seat).length;
+            for (const r of mine) for (const [n] of r.items) S.track.items.add(String(n).replace(/×\d+$/, ''));
+            if (e.deltas[v.seat] > S.track.maxWin && mine.length) S.track.maxWin = e.deltas[v.seat];
+          }
+          if (mine.length) questEvent('win', mine.length);
+          const ts = mine.filter(r => r.tsumo).length; if (ts) questEvent('tsumo', ts);
+          if (mine.some(r => r.items.some(([n]) => /清一色|混一色/.test(n)))) questEvent('flush');
+          const mineWins = mine.length;
           S.gameWins = (S.gameWins || 0) + mineWins;
           if (mineWins) addCoins(10 * mineWins, `win:${S.gameKey}:${v.handNo}`);
           const rv = S.review[v.handNo] || [];
+          if (rv.length && rv.reduce((x, r) => x + r.ratio, 0) / rv.length >= 0.8 && rv.length >= 4) questEvent('eff80');
           if (rv.length) recordEfficiency(rv.reduce((x, r) => x + r.ratio, 0), rv.length);
         }
         break;
@@ -938,6 +1000,32 @@ function showGameOver(final) {
     achToast(recordGame({ variant: S.view.variant, seat: S.view.seat, final, gameKey: S.gameKey, players: final.filter(f => f.seat !== S.view.seat).map(f => f.name) }));
   }
   const medal = ['🥇', '🥈', '🥉', '🎗️'];
+  let campHTML = '';
+  if (!S.spectator && S.view && !S.recorded.has('quest-' + S.gameKey)) {
+    S.recorded.add('quest-' + S.gameKey);
+    const place = final.findIndex(f => f.seat === S.view.seat);
+    questEvent('game'); questEvent('rule:' + S.view.variant);
+    if (place === 0) questEvent('first');
+    if (S.track && S.track.dealIns === 0) questEvent('noDealGame');
+    if (S.campaign && S.track) {
+      S.track.place = place + 1; S.track.points = final[place].points;
+      const res = finishStage(S.campaign, S.track);
+      const stg = stageById(S.campaign);
+      res.newOnes.forEach((v, k) => { if (v) addCoins(stg.st.boss ? 60 : 30, `star:${S.campaign}:${k}`); });
+      const n = res.newOnes.filter(Boolean).length; if (n) questEvent('star', n);
+      S.campResult = { id: S.campaign, ...res };
+    }
+  }
+  if (S.campaign && S.campResult?.id === S.campaign) {
+    const r = S.campResult, stg = stageById(S.campaign);
+    const goals = [stg.st.clear, ...stg.st.stars];
+    const [c, k] = S.campaign.split('-').map(Number);
+    const nextId = k < 3 ? `${c}-${k + 1}` : stageById(`${c + 1}-1`) ? `${c + 1}-1` : null;
+    campHTML = `<div class="camp-result"><b>${r.cleared ? (stg.st.boss ? '🏆 擊敗 BOSS！' : '🎉 過關！') : '😣 沒過關'}　${esc(stg.st.name)}</b>
+      <div class="bigstars">${r.got.map(g => `<span>${g ? '⭐' : '☆'}</span>`).join('')}</div>
+      <ul class="camp-goals">${goals.map((g, i) => `<li class="${r.got[i] ? 'done' : ''}">${r.got[i] ? '✔' : '✘'} ${goalText(g)}${r.newOnes[i] ? '　<b>新！+🪙</b>' : ''}</li>`).join('')}</ul>
+      <p>${r.cleared && nextId ? `<button class="primary" id="campNext">下一關 ▶</button> ` : ''}<button id="campRetry">🔁 再挑戰</button> <button id="campMap">🗺️ 地圖</button></p></div>`;
+  }
   // 獎勵：金幣（名次＋胡牌次數）與經驗、升級
   let rewardHTML = '';
   if (!S.spectator && S.view) {
@@ -972,11 +1060,18 @@ function showGameOver(final) {
     S.dailyShare = dailyShareAfterGame(S.daily, S.view.variant, pts, place);
     dailyLine = `<p>📅 每日牌局：這次 ${pts.toLocaleString()} 分，今天最佳 ${rec.best.toLocaleString()} 分。<button id="btnDailyShare">📋 複製成績</button></p>`;
   }
-  const html = `<h2>最終排名</h2>${rewardHTML}${dailyLine}<table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
+  const html = `<h2>最終排名</h2>${campHTML}${rewardHTML}${dailyLine}<table class="deltas rank">${final.map((f, i) => `<tr><td>${medal[i]}</td><td>${f.avatar} ${esc(f.name)}</td><td>${f.points.toLocaleString()}</td></tr>`).join('')}</table>
     <button class="primary big" id="btnAgain">再來一場</button> <button class="big" id="btnLastReplay">🎬 回放最後一局</button>${S.review[S.lastHandNo]?.length && !S.spectator ? ' <button class="big" id="btnLastReview">📋 最後一局檢討</button>' : ''} <button class="big" id="btnBack">回大廳</button>`;
   openModal(html, false);
   if (!S.spectator && final[0].seat === S.view?.seat) { scene.confetti(400); say('恭喜你拿第一'); }
-  $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(S.watchBots, S.daily ? dailyGameOpts(S.daily) : null); else { show('#waiting'); renderWaiting(); } };
+  $('#btnAgain').onclick = () => { closeModal(); if (S.mode === 'local') startSolo(S.watchBots, S.daily ? dailyGameOpts(S.daily) : S.campaign ? stageOpts(S.campaign) : null); else { show('#waiting'); renderWaiting(); } };
+  if ($('#campRetry')) $('#campRetry').onclick = () => { closeModal(); startSolo(false, stageOpts(S.campaign)); };
+  if ($('#campMap')) $('#campMap').onclick = () => { quit(); setTimeout(() => $('#btnCampaign').click(), 100); };
+  if ($('#campNext')) $('#campNext').onclick = () => {
+    const [c, k] = S.campaign.split('-').map(Number);
+    const nextId = k < 3 ? `${c}-${k + 1}` : `${c + 1}-1`;
+    closeModal(); startSolo(false, stageOpts(nextId));
+  };
   const ds = $('#btnDailyShare');
   if (ds) ds.onclick = () => navigator.clipboard?.writeText(S.dailyShare).then(() => toast('已複製')).catch(() => toast('無法複製'));
   $('#btnBack').onclick = () => { closeModal(); quit(); };
